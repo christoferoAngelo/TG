@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
-import { EMAIL_SUPORTE, rotuloVersaoTermo } from "../../components/apresentacao/termos";
+import { rotuloVersaoTermo } from "../../components/apresentacao/termos";
 import {
     registrarAceiteTermos,
     termoService,
@@ -153,8 +153,6 @@ export default function AceitarTermos() {
                                     (mesma versão vigente).
                                 </p>
                             )}
-                            <p>E-mail suporte: {EMAIL_SUPORTE}</p>
-                            <p>Equipe LocaFesta</p>
                         </>
                     )}
                 </div>

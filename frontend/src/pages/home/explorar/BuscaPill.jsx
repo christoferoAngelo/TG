@@ -130,14 +130,25 @@ export default function BuscaPill({
             (pos) => {
                 const lat = pos.coords.latitude;
                 const lng = pos.coords.longitude;
-                setGeo({ status: "ok", lat, lng, erro: "" });
-                const perto = destinosDeCatalogo(catalogo, "", lat, lng);
-                const cidade = perto.find((d) => d.tipo === "cidade")?.rotulo
-                    || perto.find((d) => d.tipo === "espaco")?.cidade
-                    || "";
-                if (cidade) onChange({ onde: cidade });
-                else onChange({ onde: "" });
-                setAberto("quando");
+                const cidadeDoCatalogo = () => {
+                    const perto = destinosDeCatalogo(catalogo, "", lat, lng);
+                    return perto.find((d) => d.tipo === "cidade")?.rotulo
+                        || perto.find((d) => d.tipo === "espaco")?.cidade
+                        || "";
+                };
+                fetch(`http://localhost:8080/api/enderecos/reverso?lat=${lat}&lng=${lng}`)
+                    .then((res) => (res.ok ? res.json() : null))
+                    .then((data) => {
+                        const cidade = data?.rotulo || data?.cidade || cidadeDoCatalogo();
+                        setGeo({ status: "ok", lat, lng, erro: "" });
+                        onChange({ onde: cidade });
+                        setAberto("quando");
+                    })
+                    .catch(() => {
+                        setGeo({ status: "ok", lat, lng, erro: "" });
+                        onChange({ onde: cidadeDoCatalogo() });
+                        setAberto("quando");
+                    });
             },
             () => {
                 setGeo({

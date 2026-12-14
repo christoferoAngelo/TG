@@ -73,7 +73,8 @@ class LocadorFinanceiroServiceTest {
                 .dataEvento(LocalDate.of(2026, 11, 10))
                 .valorTotal(new BigDecimal("1000.00"))
                 .status("APROVADA")
-                .pagamentoLiberado(false)
+                .pagamentoLiberado(true)
+                .pago(false)
                 .build();
 
         LocalDate de = LocalDate.of(2026, 11, 1);
@@ -87,13 +88,13 @@ class LocadorFinanceiroServiceTest {
 
         LocadorFinanceiroDTO dto = service.resumo(10L, de, ate, null, 0, 10);
 
-        assertEquals(new BigDecimal("1000.00"), dto.kpis().faturamentoBruto());
-        assertEquals(new BigDecimal("100.00"), dto.kpis().comissaoPlataforma());
-        assertEquals(new BigDecimal("900.00"), dto.kpis().valorLiquidoEstimado());
-        assertEquals(new BigDecimal("900.00"), dto.kpis().aReceber());
+        assertEquals(0, BigDecimal.ZERO.compareTo(dto.kpis().faturamentoBruto()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(dto.kpis().comissaoPlataforma()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(dto.kpis().valorLiquidoEstimado()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(dto.kpis().aReceber()));
         assertEquals(1, dto.kpis().quantidadeReservas());
         assertEquals(0, new BigDecimal("10").compareTo(dto.percentualComissao()));
-        assertEquals("A receber", dto.reservas().get(0).situacaoPagamento());
+        assertEquals("Aguardando pagamento", dto.reservas().get(0).situacaoPagamento());
         assertFalse(dto.variacao().faturamentoBruto().disponivel());
         assertEquals("sem base de comparação", dto.variacao().faturamentoBruto().mensagem());
     }
@@ -105,7 +106,7 @@ class LocadorFinanceiroServiceTest {
 
         Reserva noPeriodo = Reserva.builder()
                 .id(1L).espaco(espaco).dataEvento(LocalDate.of(2026, 10, 10))
-                .valorTotal(new BigDecimal("1000.00")).status("APROVADA").pagamentoLiberado(true).build();
+                .valorTotal(new BigDecimal("1000.00")).status("APROVADA").pagamentoLiberado(true).pago(true).build();
         Reserva futuroAberto = Reserva.builder()
                 .id(2L).espaco(espaco).dataEvento(LocalDate.of(2026, 11, 20))
                 .valorTotal(new BigDecimal("1300.00")).status("APROVADA").pagamentoLiberado(false).build();
@@ -135,7 +136,7 @@ class LocadorFinanceiroServiceTest {
 
         Reserva aprovada = Reserva.builder()
                 .id(1L).espaco(espaco).dataEvento(LocalDate.of(2026, 11, 10))
-                .valorTotal(new BigDecimal("500.00")).status("APROVADA").pagamentoLiberado(true).build();
+                .valorTotal(new BigDecimal("500.00")).status("APROVADA").pagamentoLiberado(true).pago(true).build();
         Reserva cancelada = Reserva.builder()
                 .id(2L).espaco(espaco).dataEvento(LocalDate.of(2026, 11, 12))
                 .valorTotal(new BigDecimal("800.00")).status("CANCELADA").pagamentoLiberado(false).build();
@@ -167,7 +168,7 @@ class LocadorFinanceiroServiceTest {
 
         Reserva doA = Reserva.builder()
                 .id(1L).espaco(espaco).dataEvento(LocalDate.of(2026, 11, 10))
-                .valorTotal(new BigDecimal("333.33")).status("APROVADA").pagamentoLiberado(false).build();
+                .valorTotal(new BigDecimal("333.33")).status("APROVADA").pagamentoLiberado(true).pago(true).build();
 
         LocalDate de = LocalDate.of(2026, 11, 1);
         LocalDate ate = LocalDate.of(2026, 11, 30);
@@ -183,7 +184,8 @@ class LocadorFinanceiroServiceTest {
         assertEquals(new BigDecimal("333.33"), dto.kpis().faturamentoBruto());
         assertEquals(new BigDecimal("33.33"), dto.kpis().comissaoPlataforma());
         assertEquals(new BigDecimal("300.00"), dto.kpis().valorLiquidoEstimado());
-        assertEquals(new BigDecimal("300.00"), dto.kpis().aReceber());
+        assertEquals(0, BigDecimal.ZERO.compareTo(dto.kpis().aReceber()));
+        assertEquals("Repasse liberado", dto.reservas().get(0).situacaoPagamento());
     }
 
     @Test
@@ -193,10 +195,10 @@ class LocadorFinanceiroServiceTest {
 
         Reserva atual = Reserva.builder()
                 .id(1L).espaco(espaco).dataEvento(LocalDate.of(2026, 11, 10))
-                .valorTotal(new BigDecimal("2000.00")).status("APROVADA").pagamentoLiberado(true).build();
+                .valorTotal(new BigDecimal("2000.00")).status("APROVADA").pagamentoLiberado(true).pago(true).build();
         Reserva anterior = Reserva.builder()
                 .id(2L).espaco(espaco).dataEvento(LocalDate.of(2026, 10, 10))
-                .valorTotal(new BigDecimal("1000.00")).status("APROVADA").pagamentoLiberado(true).build();
+                .valorTotal(new BigDecimal("1000.00")).status("APROVADA").pagamentoLiberado(true).pago(true).build();
 
         LocalDate de = LocalDate.of(2026, 11, 1);
         LocalDate ate = LocalDate.of(2026, 11, 30);
@@ -257,5 +259,31 @@ class LocadorFinanceiroServiceTest {
                 () -> service.resumo(10L, null, null, 999L, 0, 10)
         );
         assertEquals(403, ex.getStatusCode().value());
+    }
+
+    @Test
+    void pagamentoConfirmadoEntraNoMesEmQueFoiPago() {
+        when(perfilLocadorRepository.findByUsuarioId(10L)).thenReturn(Optional.of(perfil));
+        when(espacoRepository.findByLocadorId(5L)).thenReturn(List.of(espaco));
+
+        Reserva pagoAgora = Reserva.builder()
+                .id(1L).espaco(espaco).dataEvento(LocalDate.of(2026, 12, 8))
+                .valorTotal(new BigDecimal("800.00")).status("APROVADA")
+                .pagamentoLiberado(true).pago(true).pagoEm(LocalDate.of(2026, 11, 30))
+                .build();
+
+        LocalDate de = LocalDate.of(2026, 11, 1);
+        LocalDate ate = LocalDate.of(2026, 11, 30);
+        when(reservaRepository.findByLocadorPeriodoEEspaco(eq(10L), eq(de), eq(ate), isNull()))
+                .thenReturn(List.of(pagoAgora));
+        when(reservaRepository.findByLocadorPeriodoEEspaco(
+                eq(10L), eq(LocalDate.of(2026, 10, 2)), eq(LocalDate.of(2026, 10, 31)), isNull()
+        )).thenReturn(List.of());
+
+        LocadorFinanceiroDTO dto = service.resumo(10L, de, ate, null, 0, 10);
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(dto.kpis().faturamentoBruto()));
+        assertEquals(new BigDecimal("720.00"), dto.kpis().aReceber());
+        assertEquals("Pago · retido", dto.reservas().get(0).situacaoPagamento());
     }
 }

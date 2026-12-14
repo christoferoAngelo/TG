@@ -5,7 +5,7 @@ import CalendarioSolicitacoes from "../../components/locador/CalendarioSolicitac
 import Modal from "../../components/locador/Modal";
 import PedidoLocacaoModal from "../../components/locador/PedidoLocacaoModal";
 import { pedirRecargaAvisos } from "../../components/notificacao/CaixaAvisos";
-import { avisoPrazoLocador, podeCancelarLocador, prazoLocador, textoCancelamento } from "../reserva/cancelamento";
+import { avisoPrazoLocador, podeCancelarLocador, rotuloRepasse, situacaoEvento, textoCancelamento } from "../reserva/cancelamento";
 import JellyRadio, { jellyTema } from "../../components/ui/JellyRadio";
 import { formatarData, formatarHora, formatarMoeda, statusDe } from "./formatadores";
 import "./DashboardLocador.css";
@@ -113,6 +113,10 @@ export default function LocadorReservas() {
     const [pedidoAberto, setPedidoAberto] = useState(null);
     const [processando, setProcessando] = useState(false);
     const [erroConfirmacao, setErroConfirmacao] = useState("");
+    const [dataDe, setDataDe] = useState("");
+    const [dataAte, setDataAte] = useState("");
+    const [valorMin, setValorMin] = useState("");
+    const [valorMax, setValorMax] = useState("");
 
     const carregar = () => {
         if (!usuarioLogado?.id) return;
@@ -155,12 +159,30 @@ export default function LocadorReservas() {
         return base;
     }, [solicitacoes]);
 
+    const filtroExtra = Boolean(dataDe || dataAte || valorMin !== "" || valorMax !== "");
+
     const filtradas = useMemo(() => {
-        const lista = !filtroStatus
-            ? solicitacoes
-            : solicitacoes.filter((r) => statusDe(r.status) === filtroStatus);
+        const minimo = valorMin === "" ? null : Number(valorMin);
+        const maximo = valorMax === "" ? null : Number(valorMax);
+        const lista = solicitacoes.filter((r) => {
+            if (filtroStatus && statusDe(r.status) !== filtroStatus) return false;
+            const dia = dataIso(r.dataEvento);
+            if (dataDe && dia < dataDe) return false;
+            if (dataAte && dia > dataAte) return false;
+            const valor = Number(r.valorTotal);
+            if (minimo != null && !Number.isNaN(minimo) && (Number.isNaN(valor) || valor < minimo)) return false;
+            if (maximo != null && !Number.isNaN(maximo) && (Number.isNaN(valor) || valor > maximo)) return false;
+            return true;
+        });
         return [...lista].sort(compararReservas);
-    }, [solicitacoes, filtroStatus]);
+    }, [solicitacoes, filtroStatus, dataDe, dataAte, valorMin, valorMax]);
+
+    const limparFiltroExtra = () => {
+        setDataDe("");
+        setDataAte("");
+        setValorMin("");
+        setValorMax("");
+    };
 
     const setFiltro = (valor) => {
         if (!valor) setSearchParams({});
@@ -272,6 +294,46 @@ export default function LocadorReservas() {
                 ))}
             </div>
 
+            <div className="lc-reservas-refino" aria-label="Filtrar por data ou valor">
+                <label>
+                    <span>De</span>
+                    <input type="date" value={dataDe} onChange={(e) => setDataDe(e.target.value)} />
+                </label>
+                <label>
+                    <span>Até</span>
+                    <input type="date" value={dataAte} min={dataDe || undefined} onChange={(e) => setDataAte(e.target.value)} />
+                </label>
+                <label>
+                    <span>Valor mín.</span>
+                    <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        placeholder="0,00"
+                        value={valorMin}
+                        onChange={(e) => setValorMin(e.target.value)}
+                    />
+                </label>
+                <label>
+                    <span>Valor máx.</span>
+                    <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        placeholder="0,00"
+                        value={valorMax}
+                        onChange={(e) => setValorMax(e.target.value)}
+                    />
+                </label>
+                {filtroExtra && (
+                    <button type="button" className="lc-btn lc-btn--ghost" onClick={limparFiltroExtra}>
+                        Limpar
+                    </button>
+                )}
+            </div>
+
             <section className="lc-card lc-reservas-card">
                 {carregando ? (
                     <p className="lc-vazio" aria-busy="true">
@@ -287,13 +349,13 @@ export default function LocadorReservas() {
                 ) : filtradas.length === 0 ? (
                     <div className="lc-vazio-ilustrado" aria-label="Sem reservas">
                         <h2>
-                            {filtroStatus
-                                ? "Nenhuma reserva com este status"
+                            {filtroStatus || filtroExtra
+                                ? "Nenhuma reserva com estes filtros"
                                 : "Nenhum pedido de locação ainda"}
                         </h2>
                         <p>
-                            {filtroStatus
-                                ? "Tente outro filtro ou limpe a seleção para ver todas."
+                            {filtroStatus || filtroExtra
+                                ? "Ajuste a data, o valor ou o status para ver outras reservas."
                                 : "Quando alguém solicitar um dos seus espaços, o pedido aparece aqui."}
                         </p>
                     </div>
@@ -385,6 +447,9 @@ export default function LocadorReservas() {
                                                     {avisoPrazoLocador(req) && (
                                                         <p className="lc-pedido-aviso">{avisoPrazoLocador(req)}</p>
                                                     )}
+                                                    {rotuloRepasse(req) && (
+                                                        <p className="lc-pedido-aviso">{rotuloRepasse(req)}</p>
+                                                    )}
                                                 </td>
                                             </tr>
                                         );
@@ -453,6 +518,12 @@ export default function LocadorReservas() {
                                                 </button>
                                             )}
                                         </div>
+                                        {situacaoEvento(req) && (
+                                            <p className="lc-pedido-aviso">{situacaoEvento(req)}</p>
+                                        )}
+                                        {rotuloRepasse(req) && (
+                                            <p className="lc-pedido-aviso">{rotuloRepasse(req)}</p>
+                                        )}
                                     </li>
                                 );
                             })}
@@ -505,9 +576,6 @@ export default function LocadorReservas() {
                 >
                     <p className="lc-confirmacao-desc">
                         {TEXTOS_CONFIRMACAO[confirmacao.acao].descricao(confirmacao.pedido)}
-                        {confirmacao.acao === "cancelar" && podeCancelarLocador(confirmacao.pedido) && (
-                            <> Prazo restante: {prazoLocador(confirmacao.pedido)} dia(s) antes do evento.</>
-                        )}
                     </p>
                     {erroConfirmacao && <p className="lc-pedido-erro">{erroConfirmacao}</p>}
                 </Modal>

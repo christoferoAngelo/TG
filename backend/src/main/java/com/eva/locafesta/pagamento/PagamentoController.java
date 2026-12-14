@@ -163,12 +163,22 @@ public class PagamentoController {
                 ));
             }
 
+            String referencia = textOrEmpty(pagamento, "external_reference");
             if (reservaId == null) {
-                String ref = textOrEmpty(pagamento, "external_reference");
-                if (ref.isBlank()) {
+                if (referencia.isBlank()) {
                     return ResponseEntity.badRequest().body(Map.of("erro", "Pagamento sem external_reference"));
                 }
-                reservaId = Long.valueOf(ref);
+                reservaId = Long.valueOf(referencia);
+            }
+
+            BigDecimal valorPago = pagamento.has("transaction_amount") && !pagamento.get("transaction_amount").isNull()
+                    ? pagamento.get("transaction_amount").decimalValue()
+                    : null;
+            if (!reservaService.pagamentoConfere(reservaId, referencia, valorPago, textOrEmpty(pagamento, "date_created"))) {
+                return ResponseEntity.ok(Map.of(
+                        "pago", false,
+                        "mensagem", "O pagamento encontrado não corresponde a esta reserva."
+                ));
             }
 
             ReservaResponseDTO atualizada = reservaService.marcarPago(reservaId);

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState, useEffect } from "react";
+import React, { createContext, useCallback, useContext, useRef, useState, useEffect } from "react";
 import { auth } from "../config/firebaseConfig";
 import { signOut, onAuthStateChanged } from "firebase/auth";
 import { userService } from "../config/api";
@@ -18,6 +18,7 @@ export function AuthProvider({ children }) {
     const [loading, setLoading] = useState(true);
     const [termosPendentes, setTermosPendentes] = useState([]);
     const [precisaAceitarTermos, setPrecisaAceitarTermos] = useState(false);
+    const perfilPedido = useRef(0);
 
     const verificarTermosPendentes = useCallback(async () => {
         if (!auth.currentUser) {
@@ -52,7 +53,12 @@ export function AuthProvider({ children }) {
                         return;
                     }
 
+                    const pedido = ++perfilPedido.current;
                     const perfilLocal = await userService.buscarPerfilPorUid(firebaseUser.uid);
+                    if (pedido !== perfilPedido.current) {
+                        setLoading(false);
+                        return;
+                    }
                     if (perfilLocal) {
                         setUsuarioLogado(perfilLocal);
                         const admin = perfilLocal.admin || perfilLocal.isAdmin;
@@ -81,15 +87,28 @@ export function AuthProvider({ children }) {
         const firebaseUser = auth.currentUser;
         if (!firebaseUser) return null;
 
+        const pedido = ++perfilPedido.current;
         const perfilLocal = await userService.buscarPerfilPorUid(firebaseUser.uid);
+        if (pedido !== perfilPedido.current) return perfilLocal;
         if (perfilLocal) {
-            setUsuarioLogado(perfilLocal);
+            setUsuarioLogado((atual) => {
+                const jaLocador = Boolean(atual?.isLocador || atual?.locador);
+                const locador = Boolean(perfilLocal.isLocador || perfilLocal.locador || jaLocador);
+                return { ...perfilLocal, isLocador: locador, locador };
+            });
             if (!(perfilLocal.admin || perfilLocal.isAdmin)) {
                 await verificarTermosPendentes();
             }
         }
         return perfilLocal;
     }, [verificarTermosPendentes]);
+
+    const marcarComoLocador = useCallback(() => {
+        perfilPedido.current += 1;
+        setUsuarioLogado((atual) => (
+            atual ? { ...atual, isLocador: true, locador: true } : atual
+        ));
+    }, []);
 
     const logout = async () => {
         try {
@@ -108,6 +127,7 @@ export function AuthProvider({ children }) {
         usuarioLogado,
         setUsuarioLogado,
         atualizarUsuario,
+        marcarComoLocador,
         logout,
         loading,
         carregando: loading,

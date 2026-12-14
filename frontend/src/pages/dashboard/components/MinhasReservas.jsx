@@ -3,7 +3,19 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../contexts/AuthContext";
 import Modal from "../../../components/locador/Modal";
 import { pedirRecargaAvisos } from "../../../components/notificacao/CaixaAvisos";
-import { podeCancelarLocatario, textoCancelamento } from "../../reserva/cancelamento";
+import {
+    DIAS_REEMBOLSO_PARCIAL,
+    DIAS_REEMBOLSO_TOTAL,
+    PERCENTUAL_REEMBOLSO_PARCIAL,
+    podeAvaliarReserva,
+    podeCancelarLocatario,
+    podeTratarRepasse,
+    rotuloRepasse,
+    situacaoEvento,
+    textoCancelamento,
+    eventoEncerrado,
+    DIAS_RELATO_RESERVA,
+} from "../../reserva/cancelamento";
 import "./MinhasReservas.css";
 import JellyRadio, { jellyTema } from "../../../components/ui/JellyRadio";
 import PeekRating from "../../../components/bits/PeekRating";
@@ -45,18 +57,6 @@ function partesData(iso) {
     return { ano, mes, dia, data: new Date(ano, mes - 1, dia) };
 }
 
-function instante(iso, hora) {
-    const { ano, mes, dia } = partesData(iso);
-    const texto = hhmm(hora) || "00:00";
-    const [h, m] = texto.split(":").map(Number);
-    return new Date(ano, mes - 1, dia, h || 0, m || 0, 0, 0);
-}
-
-function eventoEncerrado(reserva) {
-    if (!reserva?.dataEvento) return false;
-    return instante(reserva.dataEvento, reserva.horaFim) <= new Date();
-}
-
 function quando(iso) {
     const { data } = partesData(iso);
     const hoje = new Date();
@@ -77,7 +77,7 @@ function horario(reserva) {
 }
 
 function podeAvaliar(reserva) {
-    return reserva.status === "APROVADA" && !reserva.nota && eventoEncerrado(reserva);
+    return podeAvaliarReserva(reserva);
 }
 
 function podePagar(reserva) {
@@ -86,7 +86,7 @@ function podePagar(reserva) {
 
 function passaFiltro(reserva, filtro) {
     if (filtro === "proximas") {
-        return (reserva.status === "PENDENTE" || reserva.status === "APROVADA") && !eventoEncerrado(reserva);
+        return reserva.status === "APROVADA" && !eventoEncerrado(reserva);
     }
     if (filtro === "aguardando") return reserva.status === "PENDENTE";
     if (filtro === "avaliar") return podeAvaliar(reserva);
@@ -137,8 +137,12 @@ export default function MinhasReservas() {
     const [previsaoCancelamento, setPrevisaoCancelamento] = useState(null);
     const [carregandoPrevisao, setCarregandoPrevisao] = useState(false);
     const [mensagemPosCancelamento, setMensagemPosCancelamento] = useState("");
+    const [sobreCancelamento, setSobreCancelamento] = useState(false);
     const [cancelandoId, setCancelandoId] = useState(null);
     const [erroCancelar, setErroCancelar] = useState("");
+    const [enviandoRepasse, setEnviandoRepasse] = useState(false);
+    const [erroRepasse, setErroRepasse] = useState("");
+    const [avisoSuporte, setAvisoSuporte] = useState(false);
 
     const abrirConfirmacaoCancelamento = async (reserva) => {
         setConfirmandoId(reserva.id);
@@ -251,7 +255,7 @@ export default function MinhasReservas() {
 
     const proximaId = useMemo(() => {
         const futura = ordenar(reservas).find(
-            (reserva) => (reserva.status === "PENDENTE" || reserva.status === "APROVADA") && !eventoEncerrado(reserva)
+            (reserva) => reserva.status === "APROVADA" && !eventoEncerrado(reserva)
         );
         return futura?.id ?? null;
     }, [reservas]);
@@ -339,10 +343,36 @@ export default function MinhasReservas() {
         <div className="mr-page">
             <header className="mr-topo">
                 <div>
-                    <h1>Minhas reservas</h1>
+                    <div className="mr-topo-titulo">
+                        <h1>Minhas reservas</h1>
+                        <button
+                            type="button"
+                            className="mr-sobre-cancelamento"
+                            onClick={() => setSobreCancelamento(true)}
+                        >
+                            Sobre cancelamentos de reserva
+                        </button>
+                    </div>
                     <p>Acompanhe pedidos, datas confirmadas e o que ainda falta avaliar.</p>
                 </div>
             </header>
+            {sobreCancelamento && (
+                <Modal
+                    titulo="Sobre cancelamentos de reserva"
+                    tamanho="sm"
+                    onClose={() => setSobreCancelamento(false)}
+                >
+                    <div className="mr-regras-cancelamento">
+                        <p>Vale para o cancelamento feito pelo locatário, contando os dias até a data do evento.</p>
+                        <ul>
+                            <li>Reembolso total: cancelamento com {DIAS_REEMBOLSO_TOTAL} dias ou mais de antecedência, em reserva já confirmada.</li>
+                            <li>Reembolso parcial de {PERCENTUAL_REEMBOLSO_PARCIAL}%: cancelamento entre {DIAS_REEMBOLSO_PARCIAL} e {DIAS_REEMBOLSO_TOTAL - 1} dias antes, em reserva já confirmada.</li>
+                            <li>Não há reembolso: cancelamento com menos de {DIAS_REEMBOLSO_PARCIAL} dias de antecedência, em reserva já confirmada.</li>
+                            <li>Pedido ainda não confirmado pelo locador: o cancelamento não gera cobrança.</li>
+                        </ul>
+                    </div>
+                </Modal>
+            )}
 
             {mensagemPosCancelamento && (
                 <p className="mr-sucesso" role="status">
@@ -449,7 +479,9 @@ export default function MinhasReservas() {
                                             <h2>{reserva.espaco?.titulo || "Espaço"}</h2>
                                             <span className={`mr-badge ${status.classe}`}>{status.rotulo}</span>
                                             {reserva.pago && reserva.status === "APROVADA" && (
-                                                <span className="mr-pagamento mr-pagamento--pago">Pago</span>
+                                                <span className={`mr-pagamento${reserva.situacaoRepasse === "LIBERADO" ? " mr-pagamento--pago" : ""}`}>
+                                                    {rotuloRepasse(reserva)}
+                                                </span>
                                             )}
                                             {!reserva.pago && reserva.pagamentoLiberado && reserva.status === "APROVADA" && (
                                                 <span className="mr-pagamento">Pagamento liberado</span>
@@ -472,6 +504,20 @@ export default function MinhasReservas() {
                                                 <strong>Motivo do cancelamento</strong>
                                                 <p>{textoCancelamento(reserva)}</p>
                                             </div>
+                                        )}
+                                        {situacaoEvento(reserva) && (
+                                            <p className="mr-nota-status">{situacaoEvento(reserva)}</p>
+                                        )}
+                                        {reserva.situacaoRepasse === "SUSPENSO" && (
+                                            <p className="mr-nota-status">Relato enviado. O repasse fica suspenso até a análise do suporte.</p>
+                                        )}
+                                        {reserva.situacaoRepasse === "LIBERADO" && reserva.pago && (
+                                            <p className="mr-nota-status">O valor foi liberado para o locador.</p>
+                                        )}
+                                        {podeTratarRepasse(reserva) && (
+                                            <p className="mr-nota-repasse">
+                                                O pagamento fica retido. Você tem até {DIAS_RELATO_RESERVA} dias depois do evento para confirmar ou relatar um problema. Se não fizer nenhuma das duas coisas, o valor é repassado ao locador.
+                                            </p>
                                         )}
                                         {reserva.nota ? (
                                             <p className="mr-avaliacao">
@@ -548,6 +594,45 @@ export default function MinhasReservas() {
                                                 >
                                                     Ver espaço
                                                 </button>
+                                                {podeTratarRepasse(reserva) && (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            className="mr-btn mr-btn--primario"
+                                                            disabled={enviandoRepasse}
+                                                            onClick={async () => {
+                                                                setEnviandoRepasse(true);
+                                                                setErroRepasse("");
+                                                                try {
+                                                                    const res = await fetch(`${API}/reservas/${reserva.id}/confirmar-repasse`, {
+                                                                        method: "PATCH",
+                                                                        headers: { "Usuario-Id": usuarioLogado.id },
+                                                                    });
+                                                                    if (!res.ok) {
+                                                                        throw new Error((await res.text()) || "Não foi possível confirmar o evento.");
+                                                                    }
+                                                                    buscarReservas(true);
+                                                                } catch (error) {
+                                                                    setErroRepasse(error.message);
+                                                                } finally {
+                                                                    setEnviandoRepasse(false);
+                                                                }
+                                                            }}
+                                                        >
+                                                            {enviandoRepasse ? "Confirmando…" : "Confirmar evento"}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="mr-btn mr-btn--secundario"
+                                                            onClick={() => setAvisoSuporte(true)}
+                                                        >
+                                                            Relatar problema
+                                                        </button>
+                                                    </>
+                                                )}
+                                                {erroRepasse && podeTratarRepasse(reserva) && (
+                                                    <p className="mr-erro">{erroRepasse}</p>
+                                                )}
                                                 {podeAvaliar(reserva) && (
                                                     <button
                                                         type="button"
@@ -638,10 +723,28 @@ export default function MinhasReservas() {
                         </div>
                         <p className="mr-suporte">
                             <strong>Teve algum problema com a sua reserva?</strong>{" "}
-                            Relate pelo e-mail{" "}
+                            O relato pode ser enviado em até {DIAS_RELATO_RESERVA} dias após o fim do evento, pelo e-mail{" "}
                             <a href={`mailto:${EMAIL_SUPORTE}`}>{EMAIL_SUPORTE}</a>.
                         </p>
                     </form>
+                </Modal>
+            )}
+            {avisoSuporte && (
+                <Modal
+                    titulo="Relatar um problema"
+                    tamanho="sm"
+                    onClose={() => setAvisoSuporte(false)}
+                    rodape={(
+                        <button type="button" className="mr-btn mr-btn--primario" onClick={() => setAvisoSuporte(false)}>
+                            Entendi
+                        </button>
+                    )}
+                >
+                    <p>
+                        Entre em contato com o suporte pelo e-mail{" "}
+                        <a href="mailto:suporte.locafesta@gmail.com">suporte.locafesta@gmail.com</a>{" "}
+                        e relate o que aconteceu. Você tem até {DIAS_RELATO_RESERVA} dias depois do evento para confirmar ou relatar um problema. Se não fizer nenhuma das duas coisas, o valor é repassado ao locador.
+                    </p>
                 </Modal>
             )}
         </div>

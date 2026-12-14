@@ -45,6 +45,10 @@ public class DashboardAdminService {
         return espacoService.listarPorStatus(status);
     }
 
+    public EspacoDTO buscarEspaco(Long id) {
+        return espacoService.buscarParaModeracao(id);
+    }
+
     // Aprova o espaço cadastrado pelo locador (Chama o serviço com tratamento de limpeza de campos)
     public EspacoDTO aprovarEspaco(Long id) {
         return espacoService.aprovarEspaco(id);

@@ -3,13 +3,39 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import "./CadastroLocador.css";
 
+function interpretarErroCadastro(texto) {
+    const bruto = String(texto || "").trim();
+    if (!bruto) {
+        return { termos: false, mensagem: "Não foi possível concluir o cadastro. Tente de novo." };
+    }
+    try {
+        const json = JSON.parse(bruto);
+        if (json && typeof json === "object") {
+            const termos = json.codigo === "TERMOS_NAO_ACEITOS";
+            const mensagem = typeof json.erro === "string" && json.erro.trim()
+                ? json.erro
+                : termos
+                    ? "Aceite os Termos de Uso do locador antes de habilitar o perfil."
+                    : "Não foi possível concluir o cadastro.";
+            return { termos, mensagem };
+        }
+        if (typeof json === "string" && json.trim()) {
+            return { termos: false, mensagem: json };
+        }
+    } catch {
+        /* resposta em texto puro */
+    }
+    return { termos: false, mensagem: bruto };
+}
+
 export default function CadastroLocador() {
-    const { usuarioLogado } = useAuth();
+    const { usuarioLogado, marcarComoLocador, atualizarUsuario } = useAuth();
     const navigate = useNavigate();
 
     const [documento, setDocumento] = useState("");
     const [nomeFantasia, setNomeFantasia] = useState("");
     const [erro, setErro] = useState("");
+    const [erroTermos, setErroTermos] = useState(false);
     const [loading, setLoading] = useState(false);
     const [perfilPronto, setPerfilPronto] = useState(null);
 
@@ -34,6 +60,7 @@ export default function CadastroLocador() {
     const handleSubmit = async (e) => {
         e.preventDefault();
         setErro("");
+        setErroTermos(false);
         setLoading(true);
 
         const payload = {
@@ -50,13 +77,17 @@ export default function CadastroLocador() {
             });
 
             if (!response.ok) {
-                const errorData = await response.text();
-                throw new Error(errorData || "Erro ao processar cadastro.");
+                const texto = await response.text();
+                const lido = interpretarErroCadastro(texto);
+                setErroTermos(lido.termos);
+                throw new Error(lido.mensagem);
             }
 
+            marcarComoLocador?.();
+            atualizarUsuario?.();
             navigate("/locador");
         } catch (error) {
-            setErro(error.message);
+            setErro(error.message || "Não foi possível concluir o cadastro.");
         } finally {
             setLoading(false);
         }
@@ -75,8 +106,8 @@ export default function CadastroLocador() {
                 ) : !perfilPronto ? (
                     <>
                         <p className="cl-subtitulo">
-                            A conta de locador só abre depois do telefone, do CPF e do endereço.
-                            Complete esses dados no perfil para publicar espaços, gerenciar reservas e ver relatórios.
+                            Telefone, CPF e endereço são do cadastro da conta.
+                            Complete esses dados no perfil para seguir e anunciar seus espaços.
                         </p>
                         <div className="cl-acoes">
                             <button type="button" className="cl-btn cl-btn--primario" onClick={() => navigate("/perfil")}>
@@ -86,7 +117,20 @@ export default function CadastroLocador() {
                     </>
                 ) : (
                     <>
-                        {erro && <div className="cl-erro" role="alert">{erro}</div>}
+                        {erro && (
+                            <div className="cl-erro" role="alert">
+                                <p>{erro}</p>
+                                {erroTermos && (
+                                    <button
+                                        type="button"
+                                        className="cl-erro-acao"
+                                        onClick={() => navigate("/aceitar-termos?tipo=LOCADOR&voltar=%2Fcadastro-locador")}
+                                    >
+                                        Ler e aceitar os termos do locador
+                                    </button>
+                                )}
+                            </div>
+                        )}
 
                         <form onSubmit={handleSubmit} className="cl-form">
                             <div className="cl-campo">

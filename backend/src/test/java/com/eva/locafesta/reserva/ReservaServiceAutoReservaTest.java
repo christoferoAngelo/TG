@@ -1,5 +1,6 @@
 package com.eva.locafesta.reserva;
 
+import com.eva.locafesta.documento.DocumentoEntity;
 import com.eva.locafesta.espaco.Espaco;
 import com.eva.locafesta.espaco.EspacoRepository;
 import com.eva.locafesta.locador.PerfilLocador;
@@ -17,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,6 +41,9 @@ class ReservaServiceAutoReservaTest {
     @Mock
     private NotificacaoService notificacaoService;
 
+    @Mock
+    private com.eva.locafesta.documento.DocumentoRepository documentoRepository;
+
     private ReservaService reservaService;
 
     @BeforeEach
@@ -47,7 +52,8 @@ class ReservaServiceAutoReservaTest {
                 reservaRepository,
                 espacoRepository,
                 usuarioRepository,
-                notificacaoService
+                notificacaoService,
+                documentoRepository
         );
     }
 
@@ -88,6 +94,7 @@ class ReservaServiceAutoReservaTest {
 
         when(espacoRepository.buscarParaReserva(1L)).thenReturn(Optional.of(espaco));
         when(usuarioRepository.findById(20L)).thenReturn(Optional.of(locatario));
+        when(documentoRepository.findByUsuarioId(20L)).thenReturn(documentosAprovados());
         when(reservaRepository.findByEspacoIdAndDataEventoAndStatusIn(any(), any(), any()))
                 .thenReturn(java.util.List.of());
         when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> {
@@ -121,6 +128,7 @@ class ReservaServiceAutoReservaTest {
 
         when(espacoRepository.buscarParaReserva(2L)).thenReturn(Optional.of(espaco));
         when(usuarioRepository.findById(30L)).thenReturn(Optional.of(outroLocador));
+        when(documentoRepository.findByUsuarioId(30L)).thenReturn(documentosAprovados());
         when(reservaRepository.findByEspacoIdAndDataEventoAndStatusIn(any(), any(), any()))
                 .thenReturn(java.util.List.of());
         when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> {
@@ -143,6 +151,13 @@ class ReservaServiceAutoReservaTest {
         ReservaResponseDTO resposta = reservaService.criarReserva(dto, 30L);
         assertEquals(77L, resposta.id());
         verify(reservaRepository).save(any(Reserva.class));
+    }
+
+    private static List<DocumentoEntity> documentosAprovados() {
+        return List.of(
+                DocumentoEntity.builder().tipoDocumento("RG_FRENTE").status("APROVADO").build(),
+                DocumentoEntity.builder().tipoDocumento("COMPROVANTE_RESIDENCIA").status("APROVADO").build()
+        );
     }
 
     private static Usuario usuario(Long id, String nome) {

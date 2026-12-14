@@ -14,11 +14,29 @@ import java.util.List;
 public class EnderecoController {
 
     private final EnderecoService service;
+    private final GeocodingService geocodingService;
 
     @PostMapping
     public ResponseEntity<EnderecoDTO> criar(@RequestBody @Valid EnderecoDTO dto) {
         EnderecoDTO enderecoSalvo = service.salvar(dto);
         return ResponseEntity.status(HttpStatus.CREATED).body(enderecoSalvo);
+    }
+
+    @GetMapping("/reverso")
+    public ResponseEntity<GeocodingService.Localidade> reverso(
+            @RequestParam double lat,
+            @RequestParam double lng
+    ) {
+        return geocodingService.reverso(lat, lng)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @GetMapping("/localizar")
+    public ResponseEntity<GeocodingService.Coordenada> localizar(@RequestParam String q) {
+        return geocodingService.localizar(q)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @GetMapping("/{id}")

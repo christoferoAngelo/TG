@@ -42,6 +42,7 @@ public class SecurityConfig {
                 
                 // 3. Libera características e erros
                 .requestMatchers("/api/caracteristicas", "/api/caracteristicas/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/enderecos/localizar", "/api/enderecos/reverso").permitAll()
                 .requestMatchers("/error", "/error/**").permitAll()
                 
                 // 4. Libera todas as rotas de negócio, reservas e auditoria

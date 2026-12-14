@@ -8,3 +8,20 @@
   box-sizing: border-box;
   transition: border-color 0.2s;
 }
+
+.adm .adm-campo[aria-invalid="true"] {
+  border-color: var(--color-danger-border);
+}
+
+.adm .adm-campo[aria-invalid="true"]:focus {
+  border-color: var(--color-danger-text);
+  box-shadow: 0 0 0 3px var(--color-danger-border);
+}
+
+.adm-campo-erro {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-danger-text);
+}

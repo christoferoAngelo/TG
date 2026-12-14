@@ -10,8 +10,12 @@ import {
     CATEGORIAS,
     FILTRO_INICIAL,
     aplicarFiltros,
+    casaNaCategoria,
     comodidadesDisponiveis,
+    coordenadaDeCidadeNoCatalogo,
+    mensagemListaVazia,
     sugerirEspacos,
+    termoParaConsulta,
 } from "./explorar/explorar";
 import { carregarListas, espacoSalvo } from "../favoritos/favoritosApi";
 import JellyRadio, { jellyTema } from "../../components/ui/JellyRadio";
@@ -77,6 +81,7 @@ export default function Home() {
     const [catalogo, setCatalogo] = useState([]);
     const [carregando, setCarregando] = useState(true);
     const [erro, setErro] = useState(false);
+    const [origemBusca, setOrigemBusca] = useState(null);
     const onde = params.get("q") || "";
     const quando = params.get("data") || "";
     const pessoas = params.get("pessoas") || "0";
@@ -142,9 +147,9 @@ export default function Home() {
             buscar("", "melhor-avaliados");
             return;
         }
-        const termoApi = cat !== "Todos"
-            ? cat
-            : (/^qualquer lugar$/i.test(termoUrl) ? "" : termoUrl);
+        const termoApi = cat !== "Todos" || /^qualquer lugar$/i.test(termoUrl)
+            ? ""
+            : termoParaConsulta(termoUrl);
         buscar(termoApi);
     }, [params]);
 
@@ -291,10 +296,45 @@ export default function Home() {
         };
     }, [dataAplicada]);
 
+    useEffect(() => {
+        const termo = onde.trim();
+        if (!termo || /^qualquer lugar$/i.test(termo)) {
+            setOrigemBusca(null);
+            return undefined;
+        }
+        const base = catalogo.length > 0 ? catalogo : espacos;
+        const conhecida = coordenadaDeCidadeNoCatalogo(base, termo);
+        if (conhecida) {
+            setOrigemBusca(conhecida);
+            return undefined;
+        }
+        let ativo = true;
+        const espera = setTimeout(() => {
+            fetch(`http://localhost:8080/api/enderecos/localizar?q=${encodeURIComponent(termo)}`)
+                .then((res) => (res.ok ? res.json() : null))
+                .then((data) => {
+                    if (!ativo) return;
+                    if (data?.latitude != null && data?.longitude != null) {
+                        setOrigemBusca({ lat: Number(data.latitude), lng: Number(data.longitude) });
+                    } else {
+                        setOrigemBusca(null);
+                    }
+                })
+                .catch(() => {
+                    if (ativo) setOrigemBusca(null);
+                });
+        }, 300);
+        return () => {
+            ativo = false;
+            clearTimeout(espera);
+        };
+    }, [onde, catalogo, espacos]);
+
     const visiveis = useMemo(
         () => aplicarFiltros(espacos, { pessoas: pessoasAplicadas, filtros })
+            .filter((espaco) => casaNaCategoria(espaco, categoria))
             .filter((espaco) => !dataAplicada || !semVaga.includes(Number(espaco.id))),
-        [espacos, pessoasAplicadas, filtros, dataAplicada, semVaga]
+        [espacos, pessoasAplicadas, filtros, dataAplicada, semVaga, categoria]
     );
     const sugestoes = useMemo(() => {
         if (visiveis.length > 0) return [];
@@ -307,8 +347,9 @@ export default function Home() {
             filtros,
             excluirIds: visiveis.map((e) => e.id),
             limite: 8,
+            origem: origemBusca,
         });
-    }, [visiveis, catalogo, espacos, pessoasAplicadas, onde, categoria, dataAplicada, semVaga, filtros]);
+    }, [visiveis, catalogo, espacos, pessoasAplicadas, onde, categoria, dataAplicada, semVaga, filtros, origemBusca]);
     const comodidadesDaBusca = useMemo(() => comodidadesDisponiveis(espacos), [espacos]);
     const comodidades = caracteristicasCatalogo.length > 0 ? caracteristicasCatalogo : comodidadesDaBusca;
     const filtrosAtivos = filtros.precoMin || filtros.precoMax || filtros.capacidadeMin || filtros.comodidades.length > 0 || filtros.ordem !== "relevancia";
@@ -324,6 +365,7 @@ export default function Home() {
         const ids = new Set(destaques.map((espaco) => Number(espaco.id)));
         return visiveis.filter((espaco) => !ids.has(Number(espaco.id)));
     }, [visiveis, inicio, destaques]);
+    const exibidos = vista === "mapa" ? visiveis : listagem;
     const titulo = listagemAvaliados
         ? "Espaços mais bem avaliados"
         : categoria !== "Todos"
@@ -489,7 +531,7 @@ export default function Home() {
                         trigger="load"
                     />
                     {!carregando && !erro && (
-                        <p>{listagem.length === 1 ? "1 espaço" : `${listagem.length} espaços`}</p>
+                        <p>{exibidos.length === 1 ? "1 espaço" : `${exibidos.length} espaços`}</p>
                     )}
                 </div>
 
@@ -502,7 +544,7 @@ export default function Home() {
                             onClick={() => (
                                 params.get("ordenar") === "melhor-avaliados"
                                     ? buscar("", "melhor-avaliados")
-                                    : buscar(categoria !== "Todos" ? categoria : termoBusca(onde))
+                                    : buscar(categoria !== "Todos" ? categoria : termoParaConsulta(termoBusca(onde)))
                             )}
                         >
                             Tentar novamente
@@ -510,10 +552,19 @@ export default function Home() {
                     </div>
                 ) : carregando ? (
                     <EsqueletoGrade />
-                ) : listagem.length === 0 ? (
+                ) : exibidos.length === 0 ? (
                     <>
                         <div className="hm-estado">
-                            <p>Nenhum espaço encontrado com esses filtros. Tente outra cidade, data ou menos comodidades.</p>
+                            <p>
+                                {mensagemListaVazia({
+                                    onde,
+                                    pessoas: pessoasAplicadas,
+                                    data: dataAplicada,
+                                    filtros,
+                                    catalogo: catalogo.length > 0 ? catalogo : espacos,
+                                    semVaga,
+                                })}
+                            </p>
                         </div>
                         {sugestoes.length > 0 && (
                             <section className="hm-sugestoes" aria-labelledby="hm-sugestoes-titulo">
@@ -533,9 +584,9 @@ export default function Home() {
                         )}
                     </>
                 ) : vista === "mapa" ? (
-                    <MapaEspacos espacos={listagem} />
+                    <MapaEspacos espacos={exibidos} />
                 ) : (
-                    renderGrade(listagem)
+                    renderGrade(exibidos)
                 )}
             </div>
 

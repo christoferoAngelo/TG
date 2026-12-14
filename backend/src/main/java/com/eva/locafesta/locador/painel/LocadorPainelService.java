@@ -17,6 +17,7 @@ import com.eva.locafesta.locador.painel.LocadorPainelDTO.PeriodoProcuraDTO;
 import com.eva.locafesta.locador.painel.LocadorPainelDTO.PontoMensalDTO;
 import com.eva.locafesta.locador.painel.LocadorPainelDTO.StatusCountDTO;
 import com.eva.locafesta.reserva.PoliticaReembolso;
+import com.eva.locafesta.reserva.RepasseRegras;
 import com.eva.locafesta.reserva.Reserva;
 import com.eva.locafesta.reserva.ReservaRepository;
 import org.springframework.http.HttpStatus;
@@ -28,6 +29,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
@@ -68,7 +70,7 @@ public class LocadorPainelService {
         this.comissaoPlataforma = comissaoPlataforma;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public LocadorPainelDTO resumo(Long usuarioId) {
         if (usuarioId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o usuário.");
@@ -82,6 +84,11 @@ public class LocadorPainelService {
 
         List<Espaco> espacos = espacoRepository.findByLocadorId(locador.getId());
         List<Reserva> reservas = reservaRepository.findByEspacoLocadorUsuarioIdOrderByIdAsc(usuarioId);
+        List<Reserva> repassesAlterados = new ArrayList<>();
+        for (Reserva reserva : reservas) {
+            if (RepasseRegras.sincronizar(reserva)) repassesAlterados.add(reserva);
+        }
+        if (!repassesAlterados.isEmpty()) reservaRepository.saveAll(repassesAlterados);
 
         LocalDate hoje = PoliticaReembolso.hojeNoBrasil();
         YearMonth mesAtual = YearMonth.from(hoje);
@@ -107,6 +114,7 @@ public class LocadorPainelService {
 
         List<Reserva> pendentes = new ArrayList<>();
         List<Reserva> proximos = new ArrayList<>();
+        long suspensos = 0;
 
         for (Reserva r : reservas) {
             String status = r.getStatus() != null ? r.getStatus().toUpperCase(Locale.ROOT) : "";
@@ -124,19 +132,22 @@ public class LocadorPainelService {
                 procuraDia.merge(r.getDataEvento().getDayOfWeek(), 1L, Long::sum);
             }
 
+            if (RepasseRegras.SUSPENSO.equals(r.getSituacaoRepasse())) suspensos++;
+
             if (aprovada) {
                 BigDecimal valor = valorDe(r);
-                fatPorMes.merge(ym, valor, BigDecimal::add);
-                if (ym.equals(mesAtual)) fatMes = fatMes.add(valor);
-                if (ym.equals(mesAnterior)) fatMesAnt = fatMesAnt.add(valor);
-                // Mesma regra do Financeiro em "Este mês": só APROVADA do mês calendário.
-                if (ym.equals(mesAtual) && !r.isPagamentoLiberado()) {
+                if (RepasseRegras.LIBERADO.equals(r.getSituacaoRepasse()) && r.getRepasseLiberadoEm() != null) {
+                    YearMonth mesReceita = YearMonth.from(r.getRepasseLiberadoEm());
+                    fatPorMes.merge(mesReceita, valor, BigDecimal::add);
+                    if (mesReceita.equals(mesAtual)) fatMes = fatMes.add(valor);
+                    if (mesReceita.equals(mesAnterior)) fatMesAnt = fatMesAnt.add(valor);
+                    ranking.computeIfAbsent(r.getEspaco().getId(), id -> new Acumulo(
+                            id,
+                            r.getEspaco().getTitulo()
+                    )).somar(valor);
+                } else if (RepasseRegras.RETIDO.equals(r.getSituacaoRepasse())) {
                     aReceber = aReceber.add(comissaoPlataforma.liquido(valor));
                 }
-                ranking.computeIfAbsent(r.getEspaco().getId(), id -> new Acumulo(
-                        id,
-                        r.getEspaco().getTitulo()
-                )).somar(valor);
 
                 if (!r.getDataEvento().isBefore(hoje)) {
                     proximos.add(r);
@@ -163,9 +174,9 @@ public class LocadorPainelService {
             YearMonth ym = mesAtual.minusMonths(i);
             BigDecimal v = fatPorMes.getOrDefault(ym, BigDecimal.ZERO);
             long q = reservas.stream()
-                    .filter(r -> "APROVADA".equalsIgnoreCase(r.getStatus())
-                            && r.getDataEvento() != null
-                            && YearMonth.from(r.getDataEvento()).equals(ym))
+                    .filter(r -> RepasseRegras.LIBERADO.equals(r.getSituacaoRepasse())
+                            && r.getRepasseLiberadoEm() != null
+                            && YearMonth.from(r.getRepasseLiberadoEm()).equals(ym))
                     .count();
             serie.add(new PontoMensalDTO(
                     ym.toString(),
@@ -191,8 +202,7 @@ public class LocadorPainelService {
                     .count();
             sparkPedidos.add(BigDecimal.valueOf(ped));
             BigDecimal ar = reservas.stream()
-                    .filter(r -> "APROVADA".equalsIgnoreCase(r.getStatus())
-                            && !r.isPagamentoLiberado()
+                    .filter(r -> RepasseRegras.RETIDO.equals(r.getSituacaoRepasse())
                             && r.getDataEvento() != null
                             && YearMonth.from(r.getDataEvento()).equals(ym))
                     .map(this::valorDe)
@@ -207,8 +217,11 @@ public class LocadorPainelService {
                 .toList();
 
         proximos.sort(Comparator
-                .comparing(Reserva::getDataEvento)
-                .thenComparing(r -> r.getHoraInicio() != null ? r.getHoraInicio() : java.time.LocalTime.MIN));
+                .comparing(Reserva::getDataEvento, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(
+                        (Reserva r) -> r.getHoraInicio() != null ? r.getHoraInicio() : LocalTime.MIN,
+                        Comparator.naturalOrder()
+                ));
         List<EventoProximoDTO> proximosDto = proximos.stream()
                 .limit(8)
                 .map(this::mapEvento)
@@ -255,7 +268,7 @@ public class LocadorPainelService {
                 espacos.stream().filter(e -> !Boolean.FALSE.equals(e.getAtivo())).count()
         );
 
-        List<AlertaDTO> alertas = montarAlertas(espacos, pendentes.size(), usuarioId);
+        List<AlertaDTO> alertas = montarAlertas(espacos, pendentes.size(), suspensos, usuarioId);
 
         KpisDTO kpis = new KpisDTO(
                 pendentes.size(),
@@ -283,8 +296,18 @@ public class LocadorPainelService {
         );
     }
 
-    private List<AlertaDTO> montarAlertas(List<Espaco> espacos, long pendentes, Long usuarioId) {
+    private List<AlertaDTO> montarAlertas(List<Espaco> espacos, long pendentes, long suspensos, Long usuarioId) {
         List<AlertaDTO> alertas = new ArrayList<>();
+        if (suspensos > 0) {
+            alertas.add(new AlertaDTO(
+                    "REPASSE",
+                    "Repasse suspenso",
+                    suspensos == 1
+                            ? "Há 1 pagamento retido por um relato do locatário. O suporte precisa decidir."
+                            : "Há " + suspensos + " pagamentos retidos por relato do locatário. O suporte precisa decidir.",
+                    "/locador/financeiro"
+            ));
+        }
         if (pendentes > 0) {
             alertas.add(new AlertaDTO(
                     "PEDIDOS",

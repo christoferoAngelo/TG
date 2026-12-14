@@ -1,5 +1,7 @@
 package com.eva.locafesta.reserva;
 
+import com.eva.locafesta.documento.DocumentoEntity;
+import com.eva.locafesta.documento.DocumentoRepository;
 import com.eva.locafesta.espaco.Espaco;
 import com.eva.locafesta.espaco.EspacoRepository;
 import com.eva.locafesta.notificacao.NotificacaoService;
@@ -14,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -31,20 +34,26 @@ public class ReservaService {
 
     private static final DateTimeFormatter DATA_AVISO = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
+    private static final String MSG_DOCUMENTOS =
+            "O administrador precisa aprovar seu documento de identidade e o comprovante de residência antes do pedido de reserva.";
+
     private final ReservaRepository reservaRepository;
     private final EspacoRepository espacoRepository;
     private final UsuarioRepository usuarioRepository;
     private final NotificacaoService notificacaoService;
+    private final DocumentoRepository documentoRepository;
 
     public ReservaService(
             ReservaRepository reservaRepository,
             EspacoRepository espacoRepository,
             UsuarioRepository usuarioRepository,
-            NotificacaoService notificacaoService) {
+            NotificacaoService notificacaoService,
+            DocumentoRepository documentoRepository) {
         this.reservaRepository = reservaRepository;
         this.espacoRepository = espacoRepository;
         this.usuarioRepository = usuarioRepository;
         this.notificacaoService = notificacaoService;
+        this.documentoRepository = documentoRepository;
     }
 
     // ---------------------------------------------------------------
@@ -69,6 +78,9 @@ public class ReservaService {
                 : null;
         if (donoUsuarioId != null && donoUsuarioId.equals(usuarioId)) {
             throw erro(HttpStatus.FORBIDDEN, "Você não pode reservar o seu próprio espaço.");
+        }
+        if (!documentosLocatarioAprovados(usuarioId)) {
+            throw erro(HttpStatus.FORBIDDEN, MSG_DOCUMENTOS);
         }
 
         if (Boolean.FALSE.equals(espaco.getAtivo()) || !"APROVADO".equals(espaco.getStatusAprovacao())) {
@@ -105,7 +117,18 @@ public class ReservaService {
                 .status(Boolean.TRUE.equals(espaco.getAprovacaoInstantanea()) ? "APROVADA" : "PENDENTE")
                 .build();
 
-        return mapearParaResponseDTO(reservaRepository.save(novaReserva));
+        Reserva salva = reservaRepository.save(novaReserva);
+        if ("PENDENTE".equals(salva.getStatus())) {
+            String nomeEspaco = espaco.getTitulo() != null ? espaco.getTitulo() : "o espaço";
+            String data = dto.dataEvento().format(DATA_AVISO);
+            notificacaoService.avisar(
+                    locatario.getId(),
+                    salva.getId(),
+                    "Pedido de reserva enviado",
+                    "Seu pedido de " + nomeEspaco + " em " + data + " foi enviado. Aguarde a análise do locador."
+            );
+        }
+        return mapearParaResponseDTO(salva);
     }
 
     // ---------------------------------------------------------------
@@ -218,8 +241,10 @@ public class ReservaService {
         return listarSolicitacoesDoLocador(usuarioId, null);
     }
 
+    @Transactional
     public List<ReservaResponseDTO> listarSolicitacoesDoLocador(Long usuarioId, String status) {
         List<Reserva> reservas = reservaRepository.findByEspacoLocadorUsuarioIdOrderByIdAsc(usuarioId);
+        salvarRepassesSincronizados(reservas);
         String filtro = status != null ? status.trim().toUpperCase(java.util.Locale.ROOT) : "";
         return reservas.stream()
                 .filter(r -> filtro.isEmpty()
@@ -229,8 +254,10 @@ public class ReservaService {
     }
 
     // Listar as próprias reservas do locatário
+    @Transactional
     public List<ReservaResponseDTO> listarMinhasReservas(Long usuarioId) {
         List<Reserva> reservas = reservaRepository.findByLocatarioIdOrderByDataEventoDesc(usuarioId);
+        salvarRepassesSincronizados(reservas);
         return reservas.stream().map(this::mapearParaResponseDTO).toList();
     }
 
@@ -239,7 +266,7 @@ public class ReservaService {
         List<Reserva> reservas = reservaRepository.findByEspacoIdAndNotaIsNotNullOrderByDataAvaliacaoDesc(espacoId);
 
         return reservas.stream().map(reserva -> new AvaliacaoResponseDTO(
-                primeiroNome(reserva.getLocatario().getNome()),
+                primeiroNome(reserva.getLocatario() != null ? reserva.getLocatario().getNome() : null),
                 reserva.getNota(),
                 reserva.getComentarioAvaliacao(),
                 reserva.getDataAvaliacao()
@@ -275,8 +302,39 @@ public class ReservaService {
                 reserva.isPagamentoLiberado(),
                 reserva.isPago(),
                 reserva.getObservacao(),
-                reserva.getLocatario() != null ? reserva.getLocatario().getNome() : null
+                reserva.getLocatario() != null ? reserva.getLocatario().getNome() : null,
+                reserva.getSituacaoRepasse(),
+                reserva.getRepasseLiberadoEm(),
+                reserva.getRelatoProblema()
         );
+    }
+
+    /**
+     * O Mercado Pago guarda o id da reserva. Depois que o banco é recriado, esse id
+     * pode apontar para um pagamento antigo. Só confirma se o valor bate e o
+     * pagamento é posterior à criação desta reserva.
+     */
+    @Transactional(readOnly = true)
+    public boolean pagamentoConfere(Long reservaId, String referenciaExterna, BigDecimal valor, String dataPagamento) {
+        Reserva reserva = reservaRepository.findById(reservaId).orElse(null);
+        if (reserva == null || referenciaExterna == null || !referenciaExterna.equals(reservaId.toString())) {
+            return false;
+        }
+        if (reserva.getValorTotal() != null && valor != null
+                && reserva.getValorTotal().setScale(2, java.math.RoundingMode.HALF_UP)
+                .compareTo(valor.setScale(2, java.math.RoundingMode.HALF_UP)) != 0) {
+            return false;
+        }
+        if (reserva.getCriadoEm() == null || dataPagamento == null || dataPagamento.isBlank()) {
+            return false;
+        }
+        try {
+            java.time.Instant quando = java.time.OffsetDateTime.parse(dataPagamento).toInstant();
+            java.time.Instant criada = reserva.getCriadoEm().atZone(PoliticaReembolso.FUSO_BRASIL).toInstant();
+            return !quando.isBefore(criada.minusSeconds(180));
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     @Transactional
@@ -287,7 +345,157 @@ public class ReservaService {
             throw new RuntimeException("Só é possível registrar pagamento de reserva aprovada.");
         }
         reserva.setPago(true);
+        if (reserva.getPagoEm() == null) {
+            reserva.setPagoEm(PoliticaReembolso.hojeNoBrasil());
+        }
+        if (reserva.getSituacaoRepasse() == null || reserva.getSituacaoRepasse().isBlank()) {
+            reserva.setSituacaoRepasse(RepasseRegras.RETIDO);
+        }
+        RepasseRegras.sincronizar(reserva);
         return mapearParaResponseDTO(reservaRepository.save(reserva));
+    }
+
+    @Transactional
+    public ReservaResponseDTO confirmarRepasse(Long reservaId, Long usuarioId) {
+        Reserva reserva = reservaDoLocatario(reservaId, usuarioId);
+        RepasseRegras.sincronizar(reserva);
+        try {
+            RepasseRegras.exigirJanelaDeRepasse(reserva);
+        } catch (IllegalStateException e) {
+            throw erro(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+        reserva.setSituacaoRepasse(RepasseRegras.LIBERADO);
+        reserva.setRepasseLiberadoEm(PoliticaReembolso.hojeNoBrasil());
+        Reserva salva = reservaRepository.save(reserva);
+        avisarDono(salva, "Repasse liberado",
+                "O locatário confirmou o evento. O valor do repasse foi liberado no painel.");
+        return mapearParaResponseDTO(salva);
+    }
+
+    @Transactional
+    public ReservaResponseDTO relatarProblema(Long reservaId, Long usuarioId, String relato) {
+        String texto = relato == null ? "" : relato.trim();
+        if (texto.length() < 10 || texto.length() > 500) {
+            throw erro(HttpStatus.BAD_REQUEST, "Descreva o problema com pelo menos 10 caracteres.");
+        }
+        Reserva reserva = reservaDoLocatario(reservaId, usuarioId);
+        RepasseRegras.sincronizar(reserva);
+        try {
+            RepasseRegras.exigirJanelaDeRepasse(reserva);
+        } catch (IllegalStateException e) {
+            throw erro(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+        reserva.setSituacaoRepasse(RepasseRegras.SUSPENSO);
+        reserva.setRelatoProblema(texto);
+        reserva.setRelatoEm(java.time.LocalDateTime.now(PoliticaReembolso.FUSO_BRASIL));
+        Reserva salva = reservaRepository.save(reserva);
+        avisarDono(salva, "Repasse suspenso",
+                "O locatário relatou um problema. O repasse fica suspenso até a análise do suporte.");
+        return mapearParaResponseDTO(salva);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.List<RepasseSuspensoDTO> listarRepassesSuspensos(Long adminId) {
+        exigirAdmin(adminId);
+        return reservaRepository.findRepassesSuspensos().stream().map(this::mapearRepasse).toList();
+    }
+
+    @Transactional
+    public RepasseSuspensoDTO liberarRepasse(Long reservaId, Long adminId) {
+        exigirAdmin(adminId);
+        Reserva reserva = reservaSuspensa(reservaId);
+        reserva.setSituacaoRepasse(RepasseRegras.LIBERADO);
+        reserva.setRepasseLiberadoEm(PoliticaReembolso.hojeNoBrasil());
+        Reserva salva = reservaRepository.save(reserva);
+        avisarDecisaoSuporte(salva, true);
+        return mapearRepasse(salva);
+    }
+
+    @Transactional
+    public RepasseSuspensoDTO reembolsarRepasse(Long reservaId, Long adminId) {
+        exigirAdmin(adminId);
+        Reserva reserva = reservaSuspensa(reservaId);
+        reserva.setSituacaoRepasse(RepasseRegras.REEMBOLSADO);
+        reserva.setRepasseLiberadoEm(null);
+        Reserva salva = reservaRepository.save(reserva);
+        avisarDecisaoSuporte(salva, false);
+        return mapearRepasse(salva);
+    }
+
+    private void salvarRepassesSincronizados(java.util.List<Reserva> reservas) {
+        java.util.List<Reserva> mudaram = new java.util.ArrayList<>();
+        for (Reserva reserva : reservas) {
+            if (RepasseRegras.sincronizar(reserva)) mudaram.add(reserva);
+        }
+        if (!mudaram.isEmpty()) reservaRepository.saveAll(mudaram);
+    }
+
+    private Reserva reservaDoLocatario(Long reservaId, Long usuarioId) {
+        Reserva reserva = reservaRepository.findById(reservaId)
+                .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "Reserva não encontrada"));
+        if (reserva.getLocatario() == null || !reserva.getLocatario().getId().equals(usuarioId)) {
+            throw erro(HttpStatus.FORBIDDEN, "Você não pode alterar o repasse desta reserva.");
+        }
+        return reserva;
+    }
+
+    private Reserva reservaSuspensa(Long reservaId) {
+        Reserva reserva = reservaRepository.findById(reservaId)
+                .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "Reserva não encontrada"));
+        if (!RepasseRegras.SUSPENSO.equals(reserva.getSituacaoRepasse())) {
+            throw erro(HttpStatus.BAD_REQUEST, "Só um repasse suspenso pode ser decidido pelo suporte.");
+        }
+        return reserva;
+    }
+
+    private void exigirAdmin(Long adminId) {
+        Usuario admin = usuarioRepository.findById(adminId)
+                .orElseThrow(() -> erro(HttpStatus.FORBIDDEN, "Administrador não encontrado."));
+        if (!admin.isAdmin()) {
+            throw erro(HttpStatus.FORBIDDEN, "Apenas o suporte pode decidir um repasse suspenso.");
+        }
+    }
+
+    private void avisarDono(Reserva reserva, String titulo, String mensagem) {
+        if (reserva.getEspaco() == null || reserva.getEspaco().getLocador() == null
+                || reserva.getEspaco().getLocador().getUsuario() == null) {
+            return;
+        }
+        notificacaoService.avisar(
+                reserva.getEspaco().getLocador().getUsuario().getId(),
+                reserva.getId(),
+                titulo,
+                mensagem
+        );
+    }
+
+    private void avisarDecisaoSuporte(Reserva reserva, boolean liberado) {
+        String titulo = liberado ? "Repasse liberado" : "Reembolso registrado";
+        String mensagem = liberado
+                ? "O suporte liberou o repasse desta reserva."
+                : "O suporte registrou o reembolso desta reserva. O valor não entra no faturamento do locador.";
+        if (reserva.getLocatario() != null) {
+            notificacaoService.avisar(reserva.getLocatario().getId(), reserva.getId(), titulo, mensagem);
+        }
+        avisarDono(reserva, titulo, mensagem);
+    }
+
+    private RepasseSuspensoDTO mapearRepasse(Reserva reserva) {
+        String locador = reserva.getEspaco() != null && reserva.getEspaco().getLocador() != null
+                && reserva.getEspaco().getLocador().getUsuario() != null
+                ? reserva.getEspaco().getLocador().getUsuario().getNome()
+                : "Locador";
+        return new RepasseSuspensoDTO(
+                reserva.getId(),
+                reserva.getEspaco() != null ? reserva.getEspaco().getTitulo() : "Espaço",
+                reserva.getLocatario() != null ? reserva.getLocatario().getNome() : "Locatário",
+                locador,
+                reserva.getDataEvento(),
+                reserva.getValorTotal(),
+                reserva.getRelatoProblema(),
+                reserva.getRelatoEm(),
+                reserva.getSituacaoRepasse()
+        );
     }
 
     @Transactional
@@ -410,13 +618,8 @@ public class ReservaService {
             throw erro(HttpStatus.BAD_REQUEST, "O locador só cancela reservas confirmadas.");
         }
 
-        int prazo = reserva.getEspaco().getPrazoCancelamentoDias() != null
-                ? reserva.getEspaco().getPrazoCancelamentoDias()
-                : 2;
-        LocalDateTime limite = inicioDoEvento(reserva).minusDays(prazo);
-        if (!LocalDateTime.now().isBefore(limite)) {
-            throw erro(HttpStatus.BAD_REQUEST,
-                    "O prazo para cancelar esta reserva já passou. O limite é de " + prazo + " dia(s) antes do evento.");
+        if (!inicioDoEvento(reserva).isAfter(LocalDateTime.now(PoliticaReembolso.FUSO_BRASIL))) {
+            throw erro(HttpStatus.BAD_REQUEST, "Não é possível cancelar um evento que já começou.");
         }
 
         return efetivarCancelamento(reserva, "LOCADOR", PoliticaReembolso.TOTAL);
@@ -433,6 +636,35 @@ public class ReservaService {
         List<Long> semVaga = new ArrayList<>();
         for (Map.Entry<Long, List<Reserva>> entrada : porEspaco.entrySet()) {
             if (semNenhumPeriodoLivre(entrada.getValue().get(0).getEspaco(), entrada.getValue())) {
+                semVaga.add(entrada.getKey());
+            }
+        }
+        return semVaga;
+    }
+
+    /** Datas do intervalo em que o espaço não tem mais nenhum período livre. */
+    @Transactional(readOnly = true)
+    public List<LocalDate> datasSemVaga(Long espacoId, LocalDate de, LocalDate ate) {
+        if (espacoId == null || de == null || ate == null || ate.isBefore(de)) {
+            return List.of();
+        }
+        LocalDate limite = de.plusDays(92);
+        if (ate.isAfter(limite)) {
+            ate = limite;
+        }
+        Espaco espaco = espacoRepository.findById(espacoId).orElse(null);
+        if (espaco == null) {
+            return List.of();
+        }
+        Map<LocalDate, List<Reserva>> porData = new LinkedHashMap<>();
+        for (Reserva reserva : reservaRepository.findByEspacoIdAndDataEventoBetweenAndStatusIn(
+                espacoId, de, ate, STATUS_BLOQUEANTES)) {
+            if (reserva.getDataEvento() == null) continue;
+            porData.computeIfAbsent(reserva.getDataEvento(), d -> new ArrayList<>()).add(reserva);
+        }
+        List<LocalDate> semVaga = new ArrayList<>();
+        for (Map.Entry<LocalDate, List<Reserva>> entrada : porData.entrySet()) {
+            if (semNenhumPeriodoLivre(espaco, entrada.getValue())) {
                 semVaga.add(entrada.getKey());
             }
         }
@@ -511,10 +743,16 @@ public class ReservaService {
             throw new RuntimeException("Só é possível avaliar reservas aprovadas.");
         }
 
-        // O evento só "aconteceu" depois do horário de fim (reservas antigas, sem horário, valem pela data)
+        // O evento só "aconteceu" depois do horário de fim (reservas antigas, sem horário, valem pela data).
+        // O prazo é o mesmo do relato ao suporte: 7 dias após o encerramento (termos, item 6.1).
         LocalTime fimEvento = reserva.getHoraFim() != null ? reserva.getHoraFim() : LocalTime.MIN;
-        if (LocalDateTime.of(reserva.getDataEvento(), fimEvento).isAfter(LocalDateTime.now())) {
+        LocalDateTime fim = LocalDateTime.of(reserva.getDataEvento(), fimEvento);
+        LocalDateTime agora = LocalDateTime.now(PoliticaReembolso.FUSO_BRASIL);
+        if (fim.isAfter(agora)) {
             throw new RuntimeException("O evento ainda não aconteceu.");
+        }
+        if (agora.isAfter(fim.plusDays(7))) {
+            throw new RuntimeException("O prazo de 7 dias para avaliar esta reserva já encerrou.");
         }
 
         if (reserva.getNota() != null) {
@@ -558,5 +796,31 @@ public class ReservaService {
 
         usuario.setNota(media != null ? (int) Math.round(media) : 0);
         usuarioRepository.save(usuario);
+    }
+
+    private boolean documentosLocatarioAprovados(Long usuarioId) {
+        List<DocumentoEntity> docs = documentoRepository.findByUsuarioId(usuarioId);
+        boolean comprovante = temAprovado(docs, "COMPROVANTE_RESIDENCIA");
+        boolean identidade = parAprovado(docs, "RG_FRENTE", "RG_VERSO")
+                || parAprovado(docs, "CIN_FRENTE", "CIN_VERSO")
+                || parAprovado(docs, "CNH_FRENTE", "CNH_VERSO")
+                || temAprovado(docs, "DOCUMENTO_IDENTIFICACAO")
+                || temAprovado(docs, "RG")
+                || temAprovado(docs, "CIN")
+                || temAprovado(docs, "CNH");
+        return comprovante && identidade;
+    }
+
+    private boolean parAprovado(List<DocumentoEntity> docs, String frente, String verso) {
+        if (!temAprovado(docs, frente)) {
+            return false;
+        }
+        boolean enviouVerso = docs.stream().anyMatch(d -> verso.equalsIgnoreCase(d.getTipoDocumento()));
+        return !enviouVerso || temAprovado(docs, verso);
+    }
+
+    private boolean temAprovado(List<DocumentoEntity> docs, String tipo) {
+        return docs.stream().anyMatch(d ->
+                tipo.equalsIgnoreCase(d.getTipoDocumento()) && "APROVADO".equalsIgnoreCase(d.getStatus()));
     }
 }

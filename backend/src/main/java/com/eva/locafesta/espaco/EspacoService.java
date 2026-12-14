@@ -85,16 +85,9 @@ public class EspacoService {
         }
 
         if (dto.getAntecedenciaMinimaDias() != null
-                && (dto.getAntecedenciaMinimaDias() < 0 || dto.getAntecedenciaMinimaDias() > 365)) {
+                && (dto.getAntecedenciaMinimaDias() < 1 || dto.getAntecedenciaMinimaDias() > 365)) {
             throw new IllegalArgumentException(
-                "A antecedência mínima deve ser um número de 0 a 365 dias."
-            );
-        }
-
-        if (dto.getPrazoCancelamentoDias() != null
-                && (dto.getPrazoCancelamentoDias() < 0 || dto.getPrazoCancelamentoDias() > 30)) {
-            throw new IllegalArgumentException(
-                "O prazo de cancelamento do locador deve ser um número de 0 a 30 dias."
+                "A antecedência mínima deve ser um número de 1 a 365 dias."
             );
         }
 
@@ -289,10 +282,7 @@ public class EspacoService {
                     dto.getIntervaloLimpezaMin() != null ? dto.getIntervaloLimpezaMin() : 0
                 )
                 .antecedenciaMinimaDias(
-                    dto.getAntecedenciaMinimaDias() != null ? dto.getAntecedenciaMinimaDias() : 0
-                )
-                .prazoCancelamentoDias(
-                    dto.getPrazoCancelamentoDias() != null ? dto.getPrazoCancelamentoDias() : 2
+                    dto.getAntecedenciaMinimaDias() != null ? dto.getAntecedenciaMinimaDias() : 1
                 )
                 .endereco(endereco)
                 .fotoCapaUrl(limparUrlCapa(dto.getFotoCapaUrl()))
@@ -408,10 +398,6 @@ public class EspacoService {
 
         if (dto.getAntecedenciaMinimaDias() != null) {
             espaco.setAntecedenciaMinimaDias(dto.getAntecedenciaMinimaDias());
-        }
-
-        if (dto.getPrazoCancelamentoDias() != null) {
-            espaco.setPrazoCancelamentoDias(dto.getPrazoCancelamentoDias());
         }
 
         // ---- 5. Mensagem de ajuste/réplica ao admin ----
@@ -566,6 +552,14 @@ public class EspacoService {
         return converterParaDTO(espaco);
     }
 
+    /** Ficha completa para o admin, inclusive pendente, rejeitado ou inativo. Não é a rota pública. */
+    @Transactional(readOnly = true)
+    public EspacoDTO buscarParaModeracao(Long espacoId) {
+        Espaco espaco = espacoRepository.findById(espacoId)
+                .orElseThrow(() -> new RuntimeException("Espaço não encontrado!"));
+        return converterParaDTO(espaco);
+    }
+
     @Transactional
     public EspacoDTO alternarStatusAtivo(Long usuarioId, Long espacoId) {
         // 1. Busca o espaço no banco de dados
@@ -596,6 +590,22 @@ public class EspacoService {
         return new EspacoDTO(espaco);
     }
 
+    /** "Guarulhos, SP" consulta "Guarulhos". A cidade gravada não traz a sigla. */
+    static String termoDeBusca(String termo) {
+        String q = termo == null ? "" : termo.trim();
+        if (q.isEmpty()) {
+            return q;
+        }
+        int corte = Math.max(q.lastIndexOf(','), q.lastIndexOf('/'));
+        if (corte > 0) {
+            String uf = q.substring(corte + 1).trim();
+            if (uf.matches("(?i)[A-Za-z]{2}")) {
+                return q.substring(0, corte).trim();
+            }
+        }
+        return q.replaceFirst("(?i)\\s+-\\s+[A-Za-z]{2}\\s*$", "").trim();
+    }
+
     @Transactional(readOnly = true)
     public List<EspacoDTO> buscarEspacosPorTermo(String termo) {
 
@@ -606,7 +616,7 @@ public class EspacoService {
                 .findByAtivoTrueAndStatusAprovacao("APROVADO");
         } else {
             espacos = espacoRepository
-                .buscarPorTermoMultiplo(termo.trim());
+                .buscarPorTermoMultiplo(termoDeBusca(termo));
         }
 
         return espacos.stream()

@@ -1,5 +1,6 @@
 package com.eva.locafesta.relatorioLocador;
 
+import com.eva.locafesta.reserva.RepasseRegras;
 import com.eva.locafesta.reserva.Reserva;
 import com.eva.locafesta.reserva.ReservaRepository;
 import org.springframework.stereotype.Service;
@@ -49,6 +50,8 @@ public class RelatorioService {
             if (!confirmada) continue;
 
             confirmadas++;
+            RepasseRegras.sincronizar(reserva);
+            if (!RepasseRegras.LIBERADO.equals(reserva.getSituacaoRepasse())) continue;
             BigDecimal valor = reserva.getValorTotal() != null ? reserva.getValorTotal() : BigDecimal.ZERO;
             faturamento = faturamento.add(valor);
 

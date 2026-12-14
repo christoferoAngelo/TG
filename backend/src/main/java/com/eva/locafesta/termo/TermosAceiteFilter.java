@@ -147,7 +147,9 @@ public class TermosAceiteFilter extends OncePerRequestFilter {
                     || path.equals("/api/espacos/todos")
                     || path.equals("/api/espacos/busca")
                     || path.matches("/api/espacos/\\d+")
-                    || path.startsWith("/api/caracteristicas")) {
+                    || path.startsWith("/api/caracteristicas")
+                    || path.equals("/api/enderecos/localizar")
+                    || path.equals("/api/enderecos/reverso")) {
                 return true;
             }
             if (path.matches("/api/locadores/\\d+/espacos")) {

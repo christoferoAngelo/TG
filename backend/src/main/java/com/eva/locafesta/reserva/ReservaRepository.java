@@ -28,7 +28,11 @@ public interface ReservaRepository extends JpaRepository<Reserva, Long> {
             JOIN FETCH r.espaco e
             LEFT JOIN FETCH r.locatario
             WHERE e.locador.usuario.id = :usuarioId
-              AND r.dataEvento BETWEEN :de AND :ate
+              AND (
+                    r.dataEvento BETWEEN :de AND :ate
+                    OR (r.pagoEm IS NOT NULL AND r.pagoEm BETWEEN :de AND :ate)
+                    OR (r.repasseLiberadoEm IS NOT NULL AND r.repasseLiberadoEm BETWEEN :de AND :ate)
+              )
               AND (:espacoId IS NULL OR e.id = :espacoId)
             ORDER BY r.dataEvento DESC, r.id DESC
             """)
@@ -40,8 +44,7 @@ public interface ReservaRepository extends JpaRepository<Reserva, Long> {
     );
 
     /**
-     * A receber: aprovadas com pagamento ainda não liberado (inclui eventos futuros).
-     * Não corta pela data final do filtro de faturamento.
+     * A receber: aprovadas que o locatário ainda não pagou.
      */
     @Query("""
             SELECT DISTINCT r FROM Reserva r
@@ -49,7 +52,7 @@ public interface ReservaRepository extends JpaRepository<Reserva, Long> {
             LEFT JOIN FETCH r.locatario
             WHERE e.locador.usuario.id = :usuarioId
               AND UPPER(r.status) = 'APROVADA'
-              AND r.pagamentoLiberado = false
+              AND r.pago = false
               AND (:espacoId IS NULL OR e.id = :espacoId)
             ORDER BY r.dataEvento ASC, r.id ASC
             """)
@@ -75,5 +78,25 @@ public interface ReservaRepository extends JpaRepository<Reserva, Long> {
 
     long countByEspacoIdAndNotaIsNotNull(Long espacoId);
 
+    @Query("""
+            SELECT DISTINCT r FROM Reserva r
+            JOIN FETCH r.espaco e
+            LEFT JOIN FETCH r.locatario
+            LEFT JOIN FETCH e.locador loc
+            LEFT JOIN FETCH loc.usuario
+            WHERE r.situacaoRepasse = 'SUSPENSO'
+            ORDER BY r.relatoEm DESC, r.id DESC
+            """)
+    List<Reserva> findRepassesSuspensos();
+
     boolean existsByObservacaoStartingWith(String prefix);
+
+    List<Reserva> findByObservacaoStartingWith(String prefix);
+
+    List<Reserva> findByEspacoIdAndDataEventoBetweenAndStatusIn(
+            Long espacoId,
+            LocalDate de,
+            LocalDate ate,
+            Collection<String> status
+    );
 }

@@ -85,6 +85,22 @@
     font-weight: 600;
 }
 
+.cl-erro p {
+    margin: 0;
+}
+
+.cl-erro-acao {
+    margin-top: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
 .cl-acoes {
     display: flex;
     justify-content: flex-end;

@@ -9,11 +9,10 @@ import java.util.List;
  * <p>
  * Definições:
  * <ul>
- *   <li><b>Faturamento bruto</b>: soma do valor das reservas APROVADA com data do evento no período.</li>
+ *   <li><b>Faturamento bruto</b>: soma das reservas com repasse liberado, no mês da liberação.</li>
  *   <li><b>Comissão da plataforma</b>: bruto × percentual configurado, HALF_UP 2 casas.</li>
  *   <li><b>Valor líquido estimado</b>: bruto − comissão.</li>
- *   <li><b>A receber</b>: líquido estimado das APROVADA com pagamentoLiberado = false
- *       (estoque aberto; inclui eventos futuros; não corta na data final do filtro).</li>
+ *   <li><b>A repassar</b>: líquido das reservas pagas e ainda retidas.</li>
  *   <li>CANCELADA e REJEITADA não entram no faturamento.</li>
  * </ul>
  */

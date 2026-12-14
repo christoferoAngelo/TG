@@ -116,7 +116,7 @@
     font-weight: 800;
     line-height: 1.15;
     letter-spacing: -0.02em;
-    margin: 0 0 10px;
+    margin: 0 0 16px;
 }
 
 .dt-meta {
@@ -190,7 +190,7 @@
 
 /* --- Galeria principal --- */
 .dt-titulo-anim {
-    margin: 0;
+    margin: 0 0 16px;
 }
 
 .dt-carrossel {
@@ -1134,7 +1134,8 @@
     background: var(--color-bg-subtle);
 }
 
-.dt-cal-dia:disabled {
+.dt-cal-dia:disabled,
+.dt-cal-dia--ocupado {
     color: var(--color-text-muted);
     opacity: 0.38;
     cursor: not-allowed;
@@ -1154,6 +1155,28 @@
     text-align: center;
 }
 
+.dt-sobre-cancelamento {
+    display: block;
+    margin: 8px auto 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-text);
+    font-family: var(--font-body);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.dt-sobre-cancelamento-texto {
+    margin: 8px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: left;
+    color: var(--color-text-muted);
+}
+
 .dt-erro {
     margin: 0;
     font-size: 14px;
@@ -1166,6 +1189,11 @@
     background: var(--color-primary-soft);
     border-radius: var(--radius-md, 12px);
     font-size: 14px;
+}
+
+.dt-sucesso--curto {
+    margin: 0 0 12px;
+    font-weight: 600;
 }
 
 .dt-sucesso p {
@@ -1381,11 +1409,117 @@
     gap: 10px;
 }
 
-.dt-confirmar-reserva-desc {
+.dt-confirmar-reserva {
+    position: relative;
+    width: min(460px, 100%);
+    padding: 28px 28px 22px;
+}
+
+.dt-confirmar-reserva h2 {
+    margin: 0 36px 22px 0;
+    color: var(--color-text);
+    font-size: 1.55rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+}
+
+.dt-confirmar-fechar {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.dt-confirmar-fechar:hover:not(:disabled) {
+    color: var(--color-text);
+}
+
+.dt-confirmar-reserva-lista {
+    display: grid;
+    gap: 14px;
+    margin: 0 0 18px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.dt-confirmar-reserva-lista div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: baseline;
+}
+
+.dt-confirmar-reserva-lista dt {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: 0.98rem;
+    font-weight: 500;
+}
+
+.dt-confirmar-reserva-lista dd {
+    margin: 0;
+    text-align: right;
+    color: var(--color-text);
+    font-weight: 700;
+}
+
+.dt-confirmar-reserva-aviso {
     margin: 0 0 22px;
     font-size: 0.98rem;
     line-height: 1.55;
     color: var(--color-text-muted);
+}
+
+.dt-confirmar-reserva-acoes {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+}
+
+.dt-confirmar-cancelar,
+.dt-confirmar-ok {
+    min-width: 124px;
+    padding: 12px 22px;
+    border-radius: 999px;
+    font-family: var(--font-body);
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.dt-confirmar-cancelar {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border: 1.5px solid var(--color-border-strong);
+}
+
+.dt-confirmar-cancelar:hover:not(:disabled) {
+    background: var(--color-bg-subtle);
+}
+
+.dt-confirmar-ok {
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    border: 1.5px solid var(--color-primary);
+}
+
+.dt-confirmar-ok:hover:not(:disabled) {
+    background: var(--color-primary-dark);
+    border-color: var(--color-primary-dark);
+}
+
+.dt-confirmar-cancelar:disabled,
+.dt-confirmar-ok:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 @media (prefers-reduced-motion: reduce) {

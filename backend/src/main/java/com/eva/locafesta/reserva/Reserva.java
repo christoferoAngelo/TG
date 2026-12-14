@@ -5,6 +5,7 @@ import com.eva.locafesta.usuario.Usuario;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -34,6 +35,10 @@ public class Reserva {
     private Usuario locatario;
 
     private LocalDate dataEvento;
+
+    @CreationTimestamp
+    @Column(name = "criado_em", updatable = false)
+    private LocalDateTime criadoEm;
 
     // Intervalo efetivamente reservado no dia. Nulos = reservas antigas
     // (anteriores ao controle por horário), tratadas como dia inteiro.
@@ -78,5 +83,23 @@ public class Reserva {
     @Builder.Default
     @Column(name = "pago", nullable = false)
     private boolean pago = false;
+
+    /** Dia em que o pagamento foi confirmado. O valor segue retido até o repasse. */
+    @Column(name = "pago_em")
+    private LocalDate pagoEm;
+
+    /** RETIDO, LIBERADO, SUSPENSO ou REEMBOLSADO. Nulo enquanto não houver pagamento. */
+    @Column(name = "situacao_repasse", length = 20)
+    private String situacaoRepasse;
+
+    /** Dia em que o valor passou a contar como faturamento do locador. */
+    @Column(name = "repasse_liberado_em")
+    private LocalDate repasseLiberadoEm;
+
+    @Column(name = "relato_problema", length = 500)
+    private String relatoProblema;
+
+    @Column(name = "relato_em")
+    private LocalDateTime relatoEm;
 
 }

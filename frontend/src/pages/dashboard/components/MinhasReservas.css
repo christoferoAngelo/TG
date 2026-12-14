@@ -6,6 +6,43 @@
     color: var(--color-text);
 }
 
+.mr-topo-titulo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+}
+
+.mr-sobre-cancelamento {
+    padding: 6px 12px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-family: var(--font-body);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.mr-sobre-cancelamento:hover {
+    background: var(--color-bg-subtle);
+}
+
+.mr-regras-cancelamento p,
+.mr-regras-cancelamento li {
+    margin: 0;
+    color: var(--color-text-secondary);
+    line-height: 1.5;
+}
+
+.mr-regras-cancelamento ul {
+    margin: 12px 0 0;
+    padding-left: 18px;
+    display: grid;
+    gap: 8px;
+}
+
 .mr-topo h1 {
     margin: 0 0 6px;
     font-family: var(--font-heading);
@@ -264,6 +301,13 @@
     color: var(--color-text-secondary);
 }
 
+.mr-nota-repasse {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--color-text-muted);
+}
+
 .mr-motivo {
     display: flex;
     flex-direction: column;
@@ -309,6 +353,10 @@
     margin-top: 4px;
 }
 
+.mr-acoes .mr-confirma {
+    flex-basis: 100%;
+}
+
 .mr-btn {
     font-family: var(--font-body);
     font-size: 14px;
@@ -351,6 +399,17 @@
 
 .mr-confirma p {
     font-size: 14px;
+}
+
+.mr-confirma textarea {
+    width: 100%;
+    min-height: 72px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
 }
 
 .mr-sucesso {

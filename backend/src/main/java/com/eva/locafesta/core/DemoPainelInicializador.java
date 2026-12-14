@@ -86,8 +86,15 @@ public class DemoPainelInicializador implements ApplicationRunner {
             System.out.println("[demo-seed] Histórico de 6 meses já está no banco; nada foi apagado.");
             return;
         }
-        if (!doLocador.isEmpty()) {
-            reservaRepository.deleteAll(doLocador);
+        List<Reserva> historicoAntigo = doLocador.stream()
+                .filter(r -> {
+                    String obs = r.getObservacao();
+                    if (obs == null || !obs.startsWith("[DEMO]")) return false;
+                    return !obs.startsWith("[DEMO-AVAL]") && !obs.startsWith("[DEMO-FUTURO]");
+                })
+                .toList();
+        if (!historicoAntigo.isEmpty()) {
+            reservaRepository.deleteAll(historicoAntigo);
             reservaRepository.flush();
         }
 
@@ -137,6 +144,7 @@ public class DemoPainelInicializador implements ApplicationRunner {
                 .valorTotal(valor)
                 .status(status)
                 .pagamentoLiberado(pagamentoLiberado)
+                .pago(pagamentoLiberado)
                 .observacao(MARCA + " historico-6m #" + seq)
                 .build();
         reservaRepository.save(r);

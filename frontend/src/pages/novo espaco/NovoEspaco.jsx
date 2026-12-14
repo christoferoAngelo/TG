@@ -30,8 +30,7 @@ const ESTADO_INICIAL = {
     horarioFechamento: "",
     fechaNoDiaSeguinte: false,
     aprovacaoInstantanea: false,
-    antecedenciaMinimaDias: "0",
-    prazoCancelamentoDias: "2",
+    antecedenciaMinimaDias: "1",
     aceitaIntegral: true,
     aceitaFracionado: false,
     duracaoMaxHoras: "",
@@ -195,8 +194,7 @@ export default function NovoEspaco() {
                     horarioFechamento: fecha,
                     fechaNoDiaSeguinte: Boolean(abre && fecha && fecha <= abre),
                     aprovacaoInstantanea: Boolean(e.aprovacaoInstantanea),
-                    antecedenciaMinimaDias: String(antecedenciaSalva(e)),
-                    prazoCancelamentoDias: e.prazoCancelamentoDias == null ? "2" : String(e.prazoCancelamentoDias),
+                    antecedenciaMinimaDias: String(Math.max(1, antecedenciaSalva(e) || 1)),
                     aceitaIntegral: formas.aceitaIntegral,
                     aceitaFracionado: formas.aceitaFracionado,
                     duracaoMaxHoras: e.duracaoMaxHoras == null ? "" : String(e.duracaoMaxHoras),
@@ -635,12 +633,7 @@ export default function NovoEspaco() {
                     permitePeriodoIntegral: form.aceitaIntegral,
                     permiteHorarioPersonalizado: false,
                     aprovacaoInstantanea: Boolean(form.aprovacaoInstantanea),
-                    antecedenciaMinimaDias: form.antecedenciaMinimaDias === ""
-                        ? 0
-                        : parseInt(form.antecedenciaMinimaDias, 10),
-                    prazoCancelamentoDias: form.prazoCancelamentoDias === ""
-                        ? 2
-                        : parseInt(form.prazoCancelamentoDias, 10),
+                    antecedenciaMinimaDias: Math.max(1, parseInt(form.antecedenciaMinimaDias, 10) || 1),
                     duracaoMaxHoras: fracionado ? Number(form.duracaoMaxHoras) : null,
                     intervaloLimpezaMin: fracionado ? parseInt(form.intervaloLimpezaMin || "0", 10) : 0,
                     restricoesHorario: serializarRegras({
@@ -650,9 +643,7 @@ export default function NovoEspaco() {
                         regrasAcesso: form.regrasAcesso,
                         adicionais: form.adicionais,
                         turnos: turnosAtuais(),
-                        antecedenciaMinimaDias: form.antecedenciaMinimaDias === ""
-                            ? 0
-                            : parseInt(form.antecedenciaMinimaDias, 10),
+                        antecedenciaMinimaDias: Math.max(1, parseInt(form.antecedenciaMinimaDias, 10) || 1),
                     }) || null,
                     caracteristicas: form.caracteristicas,
                     endereco: {

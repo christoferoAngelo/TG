@@ -3,7 +3,9 @@ package com.eva.locafesta.core;
 import com.eva.locafesta.documento.DocumentoEntity;
 import com.eva.locafesta.documento.DocumentoRepository;
 import com.eva.locafesta.endereco.Endereco;
+import com.eva.locafesta.endereco.EnderecoDTO;
 import com.eva.locafesta.endereco.EnderecoRepository;
+import com.eva.locafesta.endereco.GeocodingService;
 import com.eva.locafesta.espaco.Espaco;
 import com.eva.locafesta.espaco.EspacoAmbiente;
 import com.eva.locafesta.espaco.EspacoRepository;
@@ -74,7 +76,8 @@ public class EspacosTesteInicializador implements ApplicationRunner {
             int capacidade,
             String fotoCapa,
             Endereco endereco,
-            List<AmbienteSeed> ambientes
+            List<AmbienteSeed> ambientes,
+            List<String> titulosAnteriores
     ) {}
 
     private final UsuarioRepository usuarioRepository;
@@ -82,19 +85,22 @@ public class EspacosTesteInicializador implements ApplicationRunner {
     private final EspacoRepository espacoRepository;
     private final EnderecoRepository enderecoRepository;
     private final DocumentoRepository documentoRepository;
+    private final GeocodingService geocodingService;
 
     public EspacosTesteInicializador(
             UsuarioRepository usuarioRepository,
             PerfilLocadorRepository perfilLocadorRepository,
             EspacoRepository espacoRepository,
             EnderecoRepository enderecoRepository,
-            DocumentoRepository documentoRepository
+            DocumentoRepository documentoRepository,
+            GeocodingService geocodingService
     ) {
         this.usuarioRepository = usuarioRepository;
         this.perfilLocadorRepository = perfilLocadorRepository;
         this.espacoRepository = espacoRepository;
         this.enderecoRepository = enderecoRepository;
         this.documentoRepository = documentoRepository;
+        this.geocodingService = geocodingService;
     }
 
     @Override
@@ -110,15 +116,14 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                 // --- espaços originais de teste ---
                 new EspacoSeed(
                         LOCADOR_A_UID,
-                        "Local A",
-                        "Espaço de teste para eventos. Área ampla com churrasqueira, "
+                        "Espaço Villa das Palmeiras",
+                        "Rooftop na Avenida Paulista para eventos. Área ampla com churrasqueira, "
                                 + "ideal para confraternizações e celebrações.",
                         new BigDecimal("1200.00"),
                         new BigDecimal("700.00"),
                         120,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1793311042/Sitio1_fli3yc.jpg",
-                        endereco("58407-318", "Rua Princesa Isabel", "610", "José Pinheiro",
-                                "Campina Grande", "PB", -7.23056, -35.88111),
+                        endereco("01310-922", "Avenida Paulista", "1804", "Bela Vista", "São Paulo", "SP"),
                         List.of(
                                 ambiente("Cômodo A", "Área principal do sítio, ampla e ventilada.",
                                         List.of("https://res.cloudinary.com/dk7bgyams/image/upload/v1793311042/Sitio1_fli3yc.jpg")),
@@ -126,25 +131,26 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                         List.of("https://res.cloudinary.com/dk7bgyams/image/upload/v1793232206/churrasqueira_tgnrfc.jpg")),
                                 ambiente("Cômodo C", "Área externa complementar para churrasco e convivência.",
                                         List.of("https://res.cloudinary.com/dk7bgyams/image/upload/v1792719755/churrasqueira_ggvk0y.webp"))
-                        )
+                        ),
+                        List.of("Local A")
                 ),
                 new EspacoSeed(
                         LOCADOR_B_UID,
-                        "Local B",
+                        "Salão Jardim das Acácias",
                         "Espaço de teste aconchegante para eventos menores, "
                                 + "com ambientes bem iluminados e área de banheiro.",
                         new BigDecimal("950.00"),
                         new BigDecimal("550.00"),
                         80,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1793234024/teste_qy2pak.png",
-                        endereco("69316-610", "Rua S-34", "200", "Senador Hélio Campos",
-                                "Boa Vista", "RR", 2.81972, -60.67333),
+                        endereco("20071-900", "Avenida Presidente Vargas", "730", "Centro", "Rio de Janeiro", "RJ"),
                         List.of(
                                 ambiente("Cômodo 1", "Ambiente principal do espaço.",
                                         List.of("https://res.cloudinary.com/dk7bgyams/image/upload/v1793234024/teste_qy2pak.png")),
                                 ambiente("Cômodo 2", "Banheiro completo do espaço.",
                                         List.of(BANHEIRO_4))
-                        )
+                        ),
+                        List.of("Local B")
                 ),
 
                 // --- espaço 1: eventos corporativos ---
@@ -157,8 +163,7 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                         new BigDecimal("1100.00"),
                         150,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1794266080/WhatsApp_Image_2026-10-27_at_9.13.25_PM_1_i3hvph.jpg",
-                        endereco("58400-140", "Av. Canal", "1200", "Centro",
-                                "Campina Grande", "PB", -7.2308, -35.8815),
+                        endereco("30170-008", "Avenida Álvares Cabral", "1605", "Santo Agostinho", "Belo Horizonte", "MG"),
                         List.of(
                                 ambiente("Cômodo A", "Salão principal para palestras e networking.",
                                         List.of(
@@ -170,21 +175,21 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                                 "https://res.cloudinary.com/dk7bgyams/image/upload/v1794266096/WhatsApp_Image_2026-10-27_at_9.13.26_PM_1_oponij.jpg",
                                                 BANHEIRO_1
                                         ))
-                        )
+                        ),
+                        List.of()
                 ),
 
                 // --- espaço 2: festa infantil ---
                 new EspacoSeed(
                         LOCADOR_B_UID,
                         "Recanto Kids Alegria",
-                        "Espaço pensado para festas infantis, com área colorida, "
+                        "Salão de festa pensado para festas infantis, com área colorida, "
                                 + "espaço para brincadeiras e apoio aos pais.",
                         new BigDecimal("900.00"),
                         new BigDecimal("520.00"),
                         60,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1794265899/WhatsApp_Image_2026-10-27_at_9.04.48_PM_tjty6w.jpg",
-                        endereco("58410-225", "Rua das Acácias", "88", "Bodocongó",
-                                "Campina Grande", "PB", -7.2150, -35.9100),
+                        endereco("80530-914", "Avenida Cândido de Abreu", "344", "Centro Cívico", "Curitiba", "PR"),
                         List.of(
                                 ambiente("Cômodo A", "Salão principal da festa infantil.",
                                         List.of(
@@ -196,7 +201,8 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                                 "https://res.cloudinary.com/dk7bgyams/image/upload/v1794265899/WhatsApp_Image_2026-10-27_at_9.04.47_PM_c3x8vs.jpg",
                                                 BANHEIRO_2
                                         ))
-                        )
+                        ),
+                        List.of()
                 ),
 
                 // --- espaço 3: sítio ---
@@ -209,8 +215,7 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                         new BigDecimal("850.00"),
                         100,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1794266247/WhatsApp_Image_2026-11-09_at_8.12.06_PM_1_uxtzkm.jpg",
-                        endereco("58417-000", "Rodovia PB-110", "Km 4", "Zona Rural",
-                                "Campina Grande", "PB", -7.1800, -35.9200),
+                        endereco("60140-061", "Avenida Heráclito Graça", "273", "Centro", "Fortaleza", "CE"),
                         List.of(
                                 ambiente("Cômodo A", "Área coberta e salão principal do sítio.",
                                         List.of(
@@ -224,7 +229,8 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                                 PISCINA_1,
                                                 BANHEIRO_3
                                         ))
-                        )
+                        ),
+                        List.of()
                 ),
 
                 // --- espaço 4: sítio ---
@@ -237,8 +243,7 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                         new BigDecimal("780.00"),
                         90,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1794266249/WhatsApp_Image_2026-11-09_at_8.12.05_PM_3_tnhzkr.jpg",
-                        endereco("58418-200", "Estrada do Açude", "s/n", "Zona Rural",
-                                "Campina Grande", "PB", -7.1950, -35.8700),
+                        endereco("90010-190", "Rua 7 de Setembro", "586", "Centro", "Porto Alegre", "RS"),
                         List.of(
                                 ambiente("Cômodo A", "Casa principal e área de convivência.",
                                         List.of(
@@ -253,7 +258,8 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                                 PISCINA_2,
                                                 BANHEIRO_4
                                         ))
-                        )
+                        ),
+                        List.of()
                 ),
 
                 // --- espaço 5: chácara ---
@@ -266,8 +272,7 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                         new BigDecimal("650.00"),
                         70,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1794266250/WhatsApp_Image_2026-11-09_at_8.12.04_PM_2_y21mrr.jpg",
-                        endereco("58419-050", "Rua do Sol", "45", "Malvinas",
-                                "Campina Grande", "PB", -7.2450, -35.9300),
+                        endereco("50040-090", "Rua da Aurora", "1259", "Santo Amaro", "Recife", "PE"),
                         List.of(
                                 ambiente("Cômodo A", "Área principal e varanda da chácara.",
                                         List.of(
@@ -280,7 +285,8 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                                 PISCINA_3,
                                                 BANHEIRO_5
                                         ))
-                        )
+                        ),
+                        List.of()
                 ),
 
                 // --- espaço 6: sítio ---
@@ -293,8 +299,7 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                         new BigDecimal("950.00"),
                         120,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1794266878/WhatsApp_Image_2026-11-09_at_8.22.27_PM_1_uq7wyi.jpg",
-                        endereco("58100-000", "PB-079", "Km 8", "Zona Rural",
-                                "Queimadas", "PB", -7.3600, -35.9000),
+                        endereco("41745-001", "Primeira Avenida", "160", "Centro Administrativo", "Salvador", "BA"),
                         List.of(
                                 ambiente("Cômodo A", "Salão e área coberta do sítio.",
                                         List.of(
@@ -309,7 +314,8 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                                 PISCINA_4,
                                                 BANHEIRO_1
                                         ))
-                        )
+                        ),
+                        List.of()
                 ),
 
                 // --- espaço 7: sítio ---
@@ -322,8 +328,7 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                         new BigDecimal("900.00"),
                         110,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1794266880/WhatsApp_Image_2026-11-09_at_8.22.26_PM_1_akqjyt.jpg",
-                        endereco("58420-100", "Estrada das Palmeiras", "320", "Zona Rural",
-                                "Campina Grande", "PB", -7.1700, -35.8500),
+                        endereco("66010-020", "Boulevard Castilhos França", "708", "Campina", "Belém", "PA"),
                         List.of(
                                 ambiente("Cômodo A", "Casa sede e salão principal.",
                                         List.of(
@@ -339,7 +344,8 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                                 PISCINA_5,
                                                 BANHEIRO_2
                                         ))
-                        )
+                        ),
+                        List.of()
                 ),
 
                 // --- espaço 8: sítio ---
@@ -352,8 +358,7 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                         new BigDecimal("1000.00"),
                         130,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1794267094/WhatsApp_Image_2026-11-09_at_8.22.25_PM_3_ozoy0o.jpg",
-                        endereco("58110-000", "PB-104", "Km 12", "Zona Rural",
-                                "Lagoa Seca", "PB", -7.1705, -35.8505),
+                        endereco("20090-001", "Avenida Rio Branco", "30", "Centro", "Rio de Janeiro", "RJ"),
                         List.of(
                                 ambiente("Cômodo A", "Salão e área interna principal.",
                                         List.of(
@@ -369,7 +374,8 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                                 PISCINA_6,
                                                 BANHEIRO_3
                                         ))
-                        )
+                        ),
+                        List.of()
                 ),
 
                 // --- espaço 9: sítio ---
@@ -382,8 +388,7 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                         new BigDecimal("720.00"),
                         85,
                         "https://res.cloudinary.com/dk7bgyams/image/upload/v1794267089/WhatsApp_Image_2026-11-09_at_8.22.31_PM_1_ovzzqx.jpg",
-                        endereco("58422-300", "Rua dos Ipês", "150", "Catolé",
-                                "Campina Grande", "PB", -7.2500, -35.9000),
+                        endereco("60130-240", "Avenida Pontes Vieira", "832", "São João do Tauape", "Fortaleza", "CE"),
                         List.of(
                                 ambiente("Cômodo A", "Área principal e jardim do sítio.",
                                         List.of(
@@ -397,7 +402,8 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                                                 PISCINA_7,
                                                 BANHEIRO_5
                                         ))
-                        )
+                        ),
+                        List.of()
                 )
         );
     }
@@ -408,7 +414,7 @@ public class EspacosTesteInicializador implements ApplicationRunner {
 
     private static Endereco endereco(
             String cep, String logradouro, String numero, String bairro,
-            String cidade, String estado, double lat, double lng
+            String cidade, String estado
     ) {
         return Endereco.builder()
                 .cep(cep)
@@ -417,8 +423,6 @@ public class EspacosTesteInicializador implements ApplicationRunner {
                 .bairro(bairro)
                 .cidade(cidade)
                 .estado(estado)
-                .latitude(lat)
-                .longitude(lng)
                 .build();
     }
 
@@ -433,13 +437,30 @@ public class EspacosTesteInicializador implements ApplicationRunner {
             return;
         }
 
-        boolean jaExiste = espacoRepository.findByLocadorId(locador.getId()).stream()
-                .anyMatch(espaco -> seed.titulo().equalsIgnoreCase(espaco.getTitulo()));
-        if (jaExiste) {
+        List<String> nomes = new ArrayList<>();
+        nomes.add(seed.titulo());
+        if (seed.titulosAnteriores() != null) {
+            nomes.addAll(seed.titulosAnteriores());
+        }
+        Espaco existente = espacoRepository.findByLocadorId(locador.getId()).stream()
+                .filter(espaco -> nomes.stream().anyMatch(nome -> nome.equalsIgnoreCase(espaco.getTitulo())))
+                .findFirst()
+                .orElse(null);
+        if (existente != null) {
+            if (!seed.titulo().equals(existente.getTitulo())) {
+                existente.setTitulo(seed.titulo());
+            }
+            if (seed.descricao() != null && !seed.descricao().equals(existente.getDescricao())) {
+                existente.setDescricao(seed.descricao());
+            }
+            Endereco enderecoAtual = existente.getEndereco() != null ? existente.getEndereco() : new Endereco();
+            aplicarEndereco(enderecoAtual, seed.endereco());
+            existente.setEndereco(enderecoRepository.save(enderecoAtual));
+            espacoRepository.save(existente);
             return;
         }
 
-        Endereco endereco = enderecoRepository.save(seed.endereco());
+        Endereco endereco = enderecoRepository.save(aplicarEndereco(seed.endereco(), seed.endereco()));
 
         Espaco espaco = Espaco.builder()
                 .locador(locador)
@@ -478,6 +499,46 @@ public class EspacosTesteInicializador implements ApplicationRunner {
 
         Espaco salvo = espacoRepository.save(espaco);
         garantirDocumentoImovel(salvo);
+    }
+
+    private Endereco aplicarEndereco(Endereco destino, Endereco origem) {
+        boolean mesmoLugar = destino.getId() != null
+                && origem.getLogradouro().equalsIgnoreCase(String.valueOf(destino.getLogradouro()))
+                && origem.getNumero().equals(destino.getNumero())
+                && origem.getCidade().equalsIgnoreCase(String.valueOf(destino.getCidade()))
+                && destino.getLatitude() != null
+                && destino.getLongitude() != null;
+        destino.setCep(origem.getCep());
+        destino.setLogradouro(origem.getLogradouro());
+        destino.setNumero(origem.getNumero());
+        destino.setBairro(origem.getBairro());
+        destino.setCidade(origem.getCidade());
+        destino.setEstado(origem.getEstado());
+        if (mesmoLugar) {
+            return destino;
+        }
+        destino.setLatitude(null);
+        destino.setLongitude(null);
+        EnderecoDTO dto = EnderecoDTO.builder()
+                .cep(origem.getCep())
+                .logradouro(origem.getLogradouro())
+                .numero(origem.getNumero())
+                .bairro(origem.getBairro())
+                .cidade(origem.getCidade())
+                .estado(origem.getEstado())
+                .build();
+        geocodingService.preencherCoordenadas(dto);
+        destino.setLatitude(dto.getLatitude());
+        destino.setLongitude(dto.getLongitude());
+        try {
+            Thread.sleep(1100);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (destino.getLatitude() == null) {
+            System.out.println("[espacos-teste] Sem coordenada para " + origem.getLogradouro() + ", " + origem.getCidade());
+        }
+        return destino;
     }
 
     private void garantirDocumentoImovel(Espaco espaco) {

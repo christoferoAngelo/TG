@@ -51,14 +51,9 @@ export function validarEtapa2(form) {
         e.horarioFechamento = "O fechamento precisa ser depois da abertura, ou marque que fecha no dia seguinte.";
     }
 
-    const antecedencia = form.antecedenciaMinimaDias === "" ? 0 : Number(form.antecedenciaMinimaDias);
-    if (!Number.isInteger(antecedencia) || antecedencia < 0 || antecedencia > 365) {
-        e.antecedenciaMinimaDias = "Informe um número inteiro de 0 a 365.";
-    }
-
-    const prazoCancelamento = form.prazoCancelamentoDias === "" ? 2 : Number(form.prazoCancelamentoDias);
-    if (!Number.isInteger(prazoCancelamento) || prazoCancelamento < 0 || prazoCancelamento > 30) {
-        e.prazoCancelamentoDias = "Informe um número inteiro de 0 a 30.";
+    const antecedencia = form.antecedenciaMinimaDias === "" ? 1 : Number(form.antecedenciaMinimaDias);
+    if (!Number.isInteger(antecedencia) || antecedencia < 1 || antecedencia > 365) {
+        e.antecedenciaMinimaDias = "Informe um número inteiro de 1 a 365.";
     }
 
     if (!form.aceitaIntegral && !form.aceitaFracionado) {

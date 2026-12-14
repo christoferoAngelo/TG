@@ -48,7 +48,8 @@ class ReservaServiceCancelamentoTest {
                 reservaRepository,
                 espacoRepository,
                 usuarioRepository,
-                notificacaoService
+                notificacaoService,
+                org.mockito.Mockito.mock(com.eva.locafesta.documento.DocumentoRepository.class)
         );
     }
 

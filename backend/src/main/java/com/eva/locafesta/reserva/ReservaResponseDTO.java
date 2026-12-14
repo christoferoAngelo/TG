@@ -22,7 +22,10 @@ public record ReservaResponseDTO(
     boolean pagamentoLiberado,
     boolean pago,
     String observacao,
-    String locatarioNome
+    String locatarioNome,
+    String situacaoRepasse,
+    LocalDate repasseLiberadoEm,
+    String relatoProblema
 ) {
     // Sub-record para enviar apenas o que importa do Espaço
     public record EspacoResumoDTO(Long id, String titulo) {}

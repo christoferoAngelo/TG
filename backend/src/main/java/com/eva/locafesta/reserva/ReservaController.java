@@ -34,6 +34,14 @@ public class ReservaController {
 
     // Rota pública: períodos e horários livres/ocupados de um espaço numa data
     // GET /api/reservas/espaco/{espacoId}/disponibilidade?data=2026-11-20
+    @GetMapping("/espaco/{espacoId}/datas-sem-vaga")
+    public ResponseEntity<List<LocalDate>> datasSemVaga(
+            @PathVariable Long espacoId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate de,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate ate) {
+        return ResponseEntity.ok(reservaService.datasSemVaga(espacoId, de, ate));
+    }
+
     @GetMapping("/espaco/{espacoId}/disponibilidade")
     public ResponseEntity<DisponibilidadeDTO> disponibilidade(
             @PathVariable Long espacoId,
@@ -112,5 +120,20 @@ public class ReservaController {
             @RequestHeader("Usuario-Id") Long usuarioId) {
 
         return ResponseEntity.ok(reservaService.avaliarReserva(reservaId, usuarioId, dto));
+    }
+
+    @PatchMapping("/{reservaId}/confirmar-repasse")
+    public ResponseEntity<ReservaResponseDTO> confirmarRepasse(
+            @PathVariable Long reservaId,
+            @RequestHeader("Usuario-Id") Long usuarioId) {
+        return ResponseEntity.ok(reservaService.confirmarRepasse(reservaId, usuarioId));
+    }
+
+    @PatchMapping("/{reservaId}/relatar-problema")
+    public ResponseEntity<ReservaResponseDTO> relatarProblema(
+            @PathVariable Long reservaId,
+            @RequestBody java.util.Map<String, String> corpo,
+            @RequestHeader("Usuario-Id") Long usuarioId) {
+        return ResponseEntity.ok(reservaService.relatarProblema(reservaId, usuarioId, corpo.get("relato")));
     }
 }

@@ -98,6 +98,78 @@ export function ordenarPorRelevancia(a, b) {
     return String(a?.titulo || "").localeCompare(String(b?.titulo || ""), "pt-BR");
 }
 
+const TERMOS_CATEGORIA = {
+    "Salões de festa": ["salao"],
+    "Chácaras": ["chacara"],
+    "Sítios": ["sitio"],
+    "Rooftops": ["rooftop"],
+    "Espaços corporativos": ["corporativ"],
+    "Áreas ao ar livre": ["ao ar livre"],
+};
+
+function semAcento(texto) {
+    return String(texto || "")
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .toLowerCase();
+}
+
+/** "Guarulhos, SP" vira "Guarulhos": a cidade no cadastro não inclui a sigla. */
+export function termoParaConsulta(termo) {
+    const q = String(termo || "").trim();
+    if (!q || /^qualquer lugar$/i.test(q)) return "";
+    const partes = q.split(/\s*[,/]\s*/);
+    if (partes.length >= 2 && /^[A-Za-z]{2}$/.test(partes[partes.length - 1])) {
+        return partes.slice(0, -1).join(", ").trim();
+    }
+    return q.replace(/\s+-\s+[A-Za-z]{2}\s*$/, "").trim() || q;
+}
+
+export function casaNoLugar(espaco, termo) {
+    const q = String(termo || "").trim();
+    if (!q || /^qualquer lugar$/i.test(q)) return true;
+    const cidadeBusca = semAcento(termoParaConsulta(q));
+    const uf = q.match(/(?:[,/]| - )\s*([A-Za-z]{2})\s*$/);
+    const ufBusca = uf ? semAcento(uf[1]) : "";
+    const cidade = semAcento(espaco?.endereco?.cidade);
+    const estado = semAcento(espaco?.endereco?.estado);
+    if (!cidade || !cidadeBusca) return false;
+    const cidadeOk = cidade.includes(cidadeBusca) || cidadeBusca.includes(cidade);
+    if (!cidadeOk) return false;
+    if (!ufBusca || !estado) return true;
+    return estado === ufBusca || estado.endsWith(` ${ufBusca}`) || estado.endsWith(ufBusca);
+}
+
+export function mensagemListaVazia({ onde, pessoas, data, filtros, catalogo, semVaga }) {
+    const lugar = termoParaConsulta(onde);
+    const noLugar = (catalogo || []).filter((espaco) => espacoPublicado(espaco) && casaNoLugar(espaco, onde));
+    const convidados = Number(pessoas) || 0;
+    if (lugar && noLugar.length > 0) {
+        if (convidados > 0 && noLugar.every((espaco) => Number(espaco.capacidadePessoas) < convidados)) {
+            const maior = Math.max(...noLugar.map((espaco) => Number(espaco.capacidadePessoas) || 0));
+            const textoMaior = maior === 1 ? "1 pessoa" : `${maior} pessoas`;
+            return `Em ${lugar} o maior anúncio cabe ${textoMaior}. A busca pediu ${convidados} convidados, então ele ficou nas sugestões.`;
+        }
+        const indisponiveis = new Set((semVaga || []).map(Number));
+        if (data && noLugar.every((espaco) => indisponiveis.has(Number(espaco.id)))) {
+            return `Os espaços em ${lugar} não têm vaga nessa data.`;
+        }
+        if ((filtros?.comodidades || []).length > 0) {
+            return `Nenhum anúncio em ${lugar} tem todas as comodidades escolhidas.`;
+        }
+    }
+    return "Nenhum espaço encontrado com esses filtros. Tente outra cidade, data ou menos comodidades.";
+}
+
+/** Os chips da home buscam o tipo do espaço, não a frase inteira do rótulo. */
+export function casaNaCategoria(espaco, categoria) {
+    if (!categoria || categoria === "Todos") return true;
+    const termos = TERMOS_CATEGORIA[categoria];
+    if (!termos) return true;
+    const texto = semAcento([espaco?.titulo, espaco?.descricao].filter(Boolean).join(" "));
+    return termos.some((termo) => texto.includes(termo));
+}
+
 export function aplicarFiltros(espacos, { pessoas, filtros }) {
     let lista = espacos.filter(espacoPublicado);
 
@@ -164,6 +236,7 @@ export function sugerirEspacos(catalogo, {
     filtros = FILTRO_INICIAL,
     excluirIds = [],
     limite = 8,
+    origem = null,
 } = {}) {
     const base = (catalogo || []).filter(espacoPublicado);
     if (base.length === 0) return [];
@@ -193,6 +266,13 @@ export function sugerirEspacos(catalogo, {
     const pontuados = candidatos.map((espaco) => {
         let pontos = 0;
         const motivo = [];
+
+        const km = origem
+            ? distanciaKm(origem.lat, origem.lng, espaco.endereco?.latitude, espaco.endereco?.longitude)
+            : null;
+        if (km != null && km <= 80) {
+            motivo.push("perto do destino");
+        }
 
         const cap = Number(espaco.capacidadePessoas) || 0;
         if (alvoCapacidade > 0) {
@@ -261,10 +341,15 @@ export function sugerirEspacos(catalogo, {
         pontos += Math.min(24, qtdAvaliacoes(espaco) * 2.5);
         pontos += notaDe(espaco) * 3;
 
-        return { espaco, pontos, motivo: [...new Set(motivo)] };
+        return { espaco, pontos, km, motivo: [...new Set(motivo)] };
     });
 
     pontuados.sort((a, b) => {
+        if (origem) {
+            const da = a.km ?? Number.POSITIVE_INFINITY;
+            const db = b.km ?? Number.POSITIVE_INFINITY;
+            if (da !== db) return da - db;
+        }
         if (b.pontos !== a.pontos) return b.pontos - a.pontos;
         return ordenarPorRelevancia(a.espaco, b.espaco);
     });
@@ -314,6 +399,24 @@ export function comodidadesDisponiveis(espacos) {
         });
     });
     return [...mapa.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+/** Coordenada de uma cidade do catálogo quando o texto da busca é essa cidade. */
+export function coordenadaDeCidadeNoCatalogo(catalogo, termo) {
+    const q = String(termo || "").trim().toLowerCase();
+    if (!q) return null;
+    const espaco = (catalogo || []).find((item) => {
+        const cidade = item?.endereco?.cidade?.trim().toLowerCase();
+        const estado = item?.endereco?.estado?.trim().toLowerCase();
+        if (!cidade || item?.endereco?.latitude == null || item?.endereco?.longitude == null) return false;
+        return q === cidade
+            || q === `${cidade}, ${estado || ""}`.trim()
+            || q === `${cidade} ${estado || ""}`.trim()
+            || q.startsWith(`${cidade},`)
+            || q.startsWith(`${cidade} -`);
+    });
+    if (!espaco) return null;
+    return { lat: Number(espaco.endereco.latitude), lng: Number(espaco.endereco.longitude) };
 }
 
 export function distanciaKm(lat1, lng1, lat2, lng2) {

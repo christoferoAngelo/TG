@@ -55,7 +55,7 @@ public class UsuariosTesteInicializador implements ApplicationRunner {
     private static final List<UsuarioSeed> USUARIOS = List.of(
             new UsuarioSeed(
                     "dZ1lkQfXTZXfiio36x1Vg2s8nGi1",
-                    "Locador A",
+                    "Maria Silva",
                     "andreamoraes12@gmail.com",
                     "30325404020",
                     "(11) 98765-4321",
@@ -69,11 +69,11 @@ public class UsuariosTesteInicializador implements ApplicationRunner {
                             -7.23056,
                             -35.88111
                     ),
-                    new LocadorSeed("98472984000108", "Local A")
+                    new LocadorSeed("98472984000108", "Villa das Palmeiras")
             ),
             new UsuarioSeed(
                     "mC3bJFMCbhgr0DmkrnsExgUQaFi2",
-                    "Locador B",
+                    "João Gomes",
                     "angelu.angelo@gmail.com",
                     "75665971081",
                     "(11) 97654-3210",
@@ -87,11 +87,11 @@ public class UsuariosTesteInicializador implements ApplicationRunner {
                             2.81972,
                             -60.67333
                     ),
-                    new LocadorSeed("88769252000120", "Local B")
+                    new LocadorSeed("88769252000120", "Jardim das Acácias")
             ),
             new UsuarioSeed(
                     "V9nMU2UGaNMt0zte0jzvSngS53k2",
-                    "Locatário A",
+                    "Pedro Henrique Ferreira",
                     "christoferoangelo@gmail.com",
                     "12547878011",
                     "(11) 96543-2109",
@@ -109,7 +109,7 @@ public class UsuariosTesteInicializador implements ApplicationRunner {
             ),
             new UsuarioSeed(
                     "ytC3DfaUmgTeDLARF9FiyD55ZEY2",
-                    "Locatário B",
+                    "Letícia Vieira",
                     "telaskoavara903@gmail.com",
                     "04329205017",
                     "(11) 95432-1098",
@@ -128,7 +128,7 @@ public class UsuariosTesteInicializador implements ApplicationRunner {
             // Contas extras para popular avaliações (nomes Locador C/D/E; perfil de locatário)
             new UsuarioSeed(
                     "demo-uid-locatario-c",
-                    "Locador C",
+                    "Ana Beatriz Costa",
                     "jeehbeatrizaraujo@gmail.com",
                     "52998224725",
                     "(83) 98811-2200",
@@ -146,7 +146,7 @@ public class UsuariosTesteInicializador implements ApplicationRunner {
             ),
             new UsuarioSeed(
                     "demo-uid-locatario-d",
-                    "Locador D",
+                    "Rafael Mendes",
                     "xongx26@gmail.com",
                     "11144477735",
                     "(83) 98722-3344",
@@ -164,7 +164,7 @@ public class UsuariosTesteInicializador implements ApplicationRunner {
             ),
             new UsuarioSeed(
                     "demo-uid-locatario-e",
-                    "Locador E",
+                    "Camila Souza",
                     "presencify@gmail.com",
                     "39053344705",
                     "(81) 98633-4455",
@@ -283,7 +283,10 @@ public class UsuariosTesteInicializador implements ApplicationRunner {
     }
 
     private void garantirPerfilLocador(Usuario usuario, LocadorSeed locador) {
-        if (perfilLocadorRepository.existsByUsuarioId(usuario.getId())) {
+        PerfilLocador existente = perfilLocadorRepository.findByUsuarioId(usuario.getId()).orElse(null);
+        if (existente != null) {
+            existente.setNomeFantasia(locador.nomeFantasia());
+            perfilLocadorRepository.save(existente);
             return;
         }
         if (perfilLocadorRepository.existsByDocumento(locador.cnpj())) {

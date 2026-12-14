@@ -18,8 +18,10 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Seed de reservas já avaliadas para popular as notas dos espaços.
@@ -61,11 +63,6 @@ public class AvaliacoesDemoInicializador implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (reservaRepository.existsByObservacaoStartingWith(MARCA)) {
-            System.out.println("[demo-aval] Avaliações demo já existem; seed ignorado.");
-            return;
-        }
-
         Map<String, Usuario> porEmail = new HashMap<>();
         for (String email : List.of(
                 "jeehbeatrizaraujo@gmail.com",
@@ -81,41 +78,62 @@ public class AvaliacoesDemoInicializador implements ApplicationRunner {
             return;
         }
 
-        Map<String, Espaco> porTitulo = new HashMap<>();
-        for (Espaco e : espacoRepository.findAll()) {
-            porTitulo.put(e.getTitulo(), e);
-        }
-        if (porTitulo.isEmpty()) {
+        List<Espaco> espacos = espacoRepository.findAll();
+        if (espacos.isEmpty()) {
             System.out.println("[demo-aval] Nenhum espaço; seed ignorado.");
             return;
         }
 
-        List<AvalSeed> seeds = montarSeeds(porTitulo.keySet().stream().sorted().toList());
+        List<String> titulos = espacos.stream().map(Espaco::getTitulo).sorted().toList();
+        Map<String, List<AvalSeed>> seedsPorTitulo = new HashMap<>();
+        for (AvalSeed seed : montarSeeds(titulos)) {
+            seedsPorTitulo.computeIfAbsent(seed.tituloEspaco(), chave -> new ArrayList<>()).add(seed);
+        }
+
         int criadas = 0;
-        for (AvalSeed seed : seeds) {
-            Usuario locatario = porEmail.get(seed.emailLocatario());
-            Espaco espaco = porTitulo.get(seed.tituloEspaco());
-            if (locatario == null || espaco == null) {
+        for (Espaco espaco : espacos) {
+            List<Reserva> existentes = reservaRepository
+                    .findByEspacoIdAndNotaIsNotNullOrderByDataAvaliacaoDesc(espaco.getId());
+            long comTexto = existentes.stream().filter(this::temComentario).count();
+            if (comTexto >= 3) {
                 continue;
             }
-            // Locador não avalia o próprio anúncio
-            if (espaco.getLocador() != null
-                    && espaco.getLocador().getUsuario() != null
-                    && espaco.getLocador().getUsuario().getId().equals(locatario.getId())) {
-                continue;
+            Set<Long> quemJaEscreveu = new HashSet<>();
+            for (Reserva reserva : existentes) {
+                if (temComentario(reserva) && reserva.getLocatario() != null && reserva.getLocatario().getId() != null) {
+                    quemJaEscreveu.add(reserva.getLocatario().getId());
+                }
             }
-            salvarAvaliacao(espaco, locatario, seed, ++criadas);
+            for (AvalSeed seed : seedsPorTitulo.getOrDefault(espaco.getTitulo(), List.of())) {
+                if (comTexto >= 3) break;
+                Usuario locatario = porEmail.get(seed.emailLocatario());
+                if (locatario == null || locatario.getId() == null || quemJaEscreveu.contains(locatario.getId())) {
+                    continue;
+                }
+                if (espaco.getLocador() != null
+                        && espaco.getLocador().getUsuario() != null
+                        && espaco.getLocador().getUsuario().getId().equals(locatario.getId())) {
+                    continue;
+                }
+                salvarAvaliacao(espaco, locatario, seed, ++criadas);
+                quemJaEscreveu.add(locatario.getId());
+                comTexto++;
+            }
         }
 
         for (Espaco espaco : espacoRepository.findAll()) {
             Double media = reservaRepository.calcularMediaNotaPorEspaco(espaco.getId());
             long qtd = reservaRepository.countByEspacoIdAndNotaIsNotNull(espaco.getId());
-            espaco.setNotaMedia(media);
+            espaco.setNotaMedia(qtd > 0 ? media : null);
             espaco.setQuantidadeAvaliacoes((int) qtd);
             espacoRepository.save(espaco);
         }
 
-        System.out.println("[demo-aval] " + criadas + " avaliações de demonstração criadas.");
+        System.out.println("[demo-aval] " + criadas + " avaliações com comentário criadas ou completadas.");
+    }
+
+    private boolean temComentario(Reserva reserva) {
+        return reserva.getComentarioAvaliacao() != null && !reserva.getComentarioAvaliacao().isBlank();
     }
 
     private List<AvalSeed> montarSeeds(List<String> titulos) {
@@ -181,7 +199,7 @@ public class AvaliacoesDemoInicializador implements ApplicationRunner {
 
         // Mais avaliações em anúncios “populares”
         List<String> popularesA = titulos.stream()
-                .filter(t -> t.equalsIgnoreCase("Local A")
+                .filter(t -> t.equalsIgnoreCase("Espaço Villa das Palmeiras")
                         || t.contains("Horizonte")
                         || t.contains("Bela Vista")
                         || t.contains("Kids")
@@ -189,7 +207,7 @@ public class AvaliacoesDemoInicializador implements ApplicationRunner {
                         || t.contains("Serra Dourada"))
                 .toList();
         List<String> popularesB = titulos.stream()
-                .filter(t -> t.equalsIgnoreCase("Local B")
+                .filter(t -> t.equalsIgnoreCase("Salão Jardim das Acácias")
                         || t.contains("Encanto")
                         || t.contains("Águas Claras")
                         || t.contains("Recanto do Cedro")
@@ -227,7 +245,7 @@ public class AvaliacoesDemoInicializador implements ApplicationRunner {
 
         // 2ª visita (mesmo usuário) → sempre 5★
         List<String> retornosC = titulos.stream()
-                .filter(t -> t.equalsIgnoreCase("Local A")
+                .filter(t -> t.equalsIgnoreCase("Espaço Villa das Palmeiras")
                         || t.contains("Horizonte")
                         || t.contains("Bela Vista")
                         || t.contains("Serra Dourada"))
@@ -236,7 +254,7 @@ public class AvaliacoesDemoInicializador implements ApplicationRunner {
                 .filter(t -> t.contains("Kids")
                         || t.contains("Sol Nascente")
                         || t.contains("Águas Claras")
-                        || t.equalsIgnoreCase("Local B"))
+                        || t.equalsIgnoreCase("Salão Jardim das Acácias"))
                 .toList();
         List<String> retornosE = titulos.stream()
                 .filter(t -> t.contains("Encanto")
@@ -288,6 +306,7 @@ public class AvaliacoesDemoInicializador implements ApplicationRunner {
                 .valorTotal(valor)
                 .status("APROVADA")
                 .pagamentoLiberado(true)
+                .pago(true)
                 .observacao(obs)
                 .nota(seed.nota())
                 .comentarioAvaliacao(seed.comentario())

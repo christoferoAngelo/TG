@@ -16,7 +16,7 @@ const ABAS = [
 ];
 
 export default function LocadorLayout() {
-    const { usuarioLogado, carregando, atualizarUsuario } = useAuth();
+    const { usuarioLogado, carregando, atualizarUsuario, marcarComoLocador } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
     const [modalLocadorAberto, setModalLocadorAberto] = useState(false);
@@ -112,8 +112,9 @@ export default function LocadorLayout() {
                 {modalLocadorAberto && ehLocatario && (
                     <ModalCriarLocador
                         usuarioLogado={usuarioLogado}
-                        onCriado={async () => {
-                            if (atualizarUsuario) await atualizarUsuario();
+                        onCriado={() => {
+                            marcarComoLocador?.();
+                            atualizarUsuario?.();
                         }}
                         onClose={() => setModalLocadorAberto(false)}
                     />

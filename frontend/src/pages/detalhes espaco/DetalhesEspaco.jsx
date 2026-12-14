@@ -2,12 +2,14 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { antecedenciaSalva, interpretarRegras } from "../novo espaco/regrasTexto";
+import { textoReembolsoDoAnuncio } from "../reserva/cancelamento";
 import { calcularTurnos, formatarMinutos, paraMinutos } from "../novo espaco/turnos";
 import "./DetalhesEspaco.css";
 import AnimatedContent from "../../components/bits/AnimatedContent";
 import BlurText from "../../components/bits/BlurText";
 import Carousel from "../../components/bits/Carousel";
 import PorQueDocumentos from "../../components/documento/PorQueDocumentos";
+import { pedirRecargaAvisos } from "../../components/notificacao/CaixaAvisos";
 
 const API = "http://localhost:8080/api";
 const ROTA_LOGIN = "/login";
@@ -62,16 +64,43 @@ function isoDia(ano, mes, dia) {
     return `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
 }
 
-function CalendarioReserva({ minima, valor, onEscolher }) {
+function CalendarioReserva({ minima, valor, onEscolher, espacoId }) {
     const base = valor && valor >= minima ? valor : minima;
     const [ano, setAno] = useState(() => Number(base.slice(0, 4)));
     const [mes, setMes] = useState(() => Number(base.slice(5, 7)));
+    const [ocupadas, setOcupadas] = useState([]);
 
     useEffect(() => {
         const proximo = valor && valor >= minima ? valor : minima;
         setAno(Number(proximo.slice(0, 4)));
         setMes(Number(proximo.slice(5, 7)));
     }, [minima, valor]);
+
+    useEffect(() => {
+        if (!espacoId) {
+            setOcupadas([]);
+            return undefined;
+        }
+        const ultimo = new Date(ano, mes, 0).getDate();
+        let ativo = true;
+        fetch(`${API}/reservas/espaco/${espacoId}/datas-sem-vaga?de=${isoDia(ano, mes, 1)}&ate=${isoDia(ano, mes, ultimo)}`)
+            .then((res) => (res.ok ? res.json() : []))
+            .then((lista) => {
+                if (!ativo) return;
+                const datas = (Array.isArray(lista) ? lista : []).map((item) => (
+                    Array.isArray(item)
+                        ? isoDia(item[0], item[1], item[2])
+                        : String(item).slice(0, 10)
+                ));
+                setOcupadas(datas);
+            })
+            .catch(() => {
+                if (ativo) setOcupadas([]);
+            });
+        return () => {
+            ativo = false;
+        };
+    }, [espacoId, ano, mes]);
 
     const offset = (new Date(ano, mes - 1, 1).getDay() + 6) % 7;
     const diasNoMes = new Date(ano, mes, 0).getDate();
@@ -106,13 +135,14 @@ function CalendarioReserva({ minima, valor, onEscolher }) {
                 {celulas.map((dia, indice) => {
                     if (!dia) return <span key={`vazio-${indice}`} />;
                     const iso = isoDia(ano, mes, dia);
-                    const bloqueado = iso < minima;
+                    const ocupado = ocupadas.includes(iso);
+                    const bloqueado = iso < minima || ocupado;
                     return (
                         <button
                             key={iso}
                             type="button"
                             role="gridcell"
-                            className={`dt-cal-dia${iso === valor ? " dt-cal-dia--ativo" : ""}`}
+                            className={`dt-cal-dia${iso === valor ? " dt-cal-dia--ativo" : ""}${ocupado ? " dt-cal-dia--ocupado" : ""}`}
                             disabled={bloqueado}
                             aria-disabled={bloqueado}
                             aria-pressed={iso === valor}
@@ -178,7 +208,9 @@ export default function DetalhesEspaco() {
     const [enviando, setEnviando] = useState(false);
     const [erroReserva, setErroReserva] = useState("");
     const [sucesso, setSucesso] = useState(false);
-    const [avisoPerfil, setAvisoPerfil] = useState(false);
+    const [popupPedido, setPopupPedido] = useState(false);
+    const [sobreCancelamento, setSobreCancelamento] = useState(false);
+    const [avisoPerfil, setAvisoPerfil] = useState(null);
     const [confirmarReserva, setConfirmarReserva] = useState(false);
     const [pedidoPendente, setPedidoPendente] = useState(null);
     const [calendarioAberto, setCalendarioAberto] = useState(true);
@@ -376,19 +408,20 @@ export default function DetalhesEspaco() {
     /* ---------- reserva ---------- */
 
     const perfilProntoParaReservar = async () => {
-        if (!usuarioLogado?.telefone?.trim() || !usuarioLogado?.endereco?.cep) return false;
+        if (!usuarioLogado?.telefone?.trim() || !usuarioLogado?.endereco?.cep) return "cadastro";
         try {
             const locatarioRes = await fetch(`${API}/locatarios/usuario/${usuarioLogado.id}`);
-            if (!locatarioRes.ok) return false;
+            if (!locatarioRes.ok) return "cadastro";
             const { listarDocumentosUsuario } = await import("../../services/documentoService");
             const docs = await listarDocumentosUsuario(usuarioLogado.id);
+            const { documentosLocatarioAprovados, ehDocumentoIdentidade, TIPO_COMPROVANTE } = await import("../../components/documento/rotulosDocumento");
             const lista = Array.isArray(docs) ? docs : [];
-            const { TIPOS_IDENTIDADE } = await import("../../components/documento/rotulosDocumento");
-            const temId = lista.some((d) => TIPOS_IDENTIDADE.includes(String(d.tipoDocumento).toUpperCase()));
-            const temComp = lista.some((d) => String(d.tipoDocumento).toUpperCase() === "COMPROVANTE_RESIDENCIA");
-            return temId && temComp;
+            if (documentosLocatarioAprovados(lista)) return null;
+            const enviou = lista.some((d) => ehDocumentoIdentidade(d.tipoDocumento))
+                && lista.some((d) => String(d.tipoDocumento).toUpperCase() === TIPO_COMPROVANTE);
+            return enviou ? "aprovacao" : "cadastro";
         } catch {
-            return false;
+            return "cadastro";
         }
     };
 
@@ -445,9 +478,9 @@ export default function DetalhesEspaco() {
             return;
         }
 
-        const pronto = await perfilProntoParaReservar();
-        if (!pronto) {
-            setAvisoPerfil(true);
+        const pendencia = await perfilProntoParaReservar();
+        if (pendencia) {
+            setAvisoPerfil(pendencia);
             return;
         }
 
@@ -496,7 +529,14 @@ export default function DetalhesEspaco() {
 
         corpo.valorTotal = valorTotalCalculado;
 
-        setPedidoPendente({ corpo, valorTotalCalculado });
+        const periodoEscolhido = escolha === "PERSONALIZADO"
+            ? null
+            : disp.periodos.find((p) => chavePeriodo(p) === escolha);
+        const rotuloPeriodoEscolhido = escolha === "PERSONALIZADO"
+            ? `${horaInicio} às ${horaFim}`
+            : `${rotuloPeriodo(periodoEscolhido)} · ${hhmm(periodoEscolhido.horaInicio)} às ${hhmm(periodoEscolhido.horaFim)}`;
+
+        setPedidoPendente({ corpo, valorTotalCalculado, rotuloPeriodo: rotuloPeriodoEscolhido });
         setConfirmarReserva(true);
     };
 
@@ -538,6 +578,8 @@ export default function DetalhesEspaco() {
             }
 
             setSucesso(true);
+            setPopupPedido(true);
+            pedirRecargaAvisos();
             setData("");
             setObservacao("");
             setHoraInicio("");
@@ -590,8 +632,17 @@ export default function DetalhesEspaco() {
     ].filter(Boolean);
 
     const qtdHero = totalFotos >= 5 ? 5 : totalFotos >= 3 ? 3 : totalFotos;
-    const endereco = [espaco.endereco?.bairro, espaco.endereco?.cidade].filter(Boolean).join(", ");
-    const enderecoCompleto = espaco.endereco?.estado ? `${endereco} - ${espaco.endereco.estado}` : endereco;
+    const end = espaco.endereco || {};
+    const cep = String(end.cep || "").replace(/\D/g, "");
+    const cepFmt = cep.length === 8 ? `${cep.slice(0, 5)}-${cep.slice(5)}` : (end.cep || "");
+    const cidadeUf = [end.cidade, end.estado].filter(Boolean).join(" - ");
+    const enderecoCompleto = [
+        [end.logradouro, end.numero].filter(Boolean).join(", "),
+        end.complemento,
+        end.bairro,
+        cidadeUf,
+        cepFmt,
+    ].filter(Boolean).join(", ");
     const nota = espaco.notaMedia ? Number(espaco.notaMedia) : null;
     const qtdAvaliacoes = espaco.quantidadeAvaliacoes || 0;
     const textoAvaliacoes = `${qtdAvaliacoes} avaliaç${qtdAvaliacoes === 1 ? "ão" : "ões"}`;
@@ -948,21 +999,9 @@ export default function DetalhesEspaco() {
                             )}
 
                             {sucesso && (
-                                <div className="dt-sucesso" role="status">
-                                    <strong>Solicitação enviada.</strong>
-                                    <p>O locador vai analisar o pedido e responder em breve.</p>
-                                    <p className="dt-sucesso-aviso">
-                                        Quando a reserva for confirmada, o pagamento fica em{" "}
-                                        <button
-                                            type="button"
-                                            className="dt-sucesso-link"
-                                            onClick={() => navigate("/minhas-reservas")}
-                                        >
-                                            Minhas reservas
-                                        </button>
-                                        {" "}ou no aviso da confirmação.
-                                    </p>
-                                </div>
+                                <p className="dt-sucesso dt-sucesso--curto" role="status">
+                                    Pedido enviado. Aguarde a análise do locador.
+                                </p>
                             )}
 
                             <div className="dt-campo">
@@ -989,9 +1028,11 @@ export default function DetalhesEspaco() {
                                         <CalendarioReserva
                                             minima={dataMinima}
                                             valor={data}
+                                            espacoId={id}
                                             onEscolher={(iso) => {
                                                 if (iso < dataMinima) return;
                                                 setSucesso(false);
+                                                setPopupPedido(false);
                                                 setErroReserva("");
                                                 setData(iso);
                                             }}
@@ -1145,6 +1186,17 @@ export default function DetalhesEspaco() {
                                         ? "A reserva é confirmada na hora. O próximo passo é o pagamento."
                                         : "O locador analisa o pedido antes de confirmar. Depois, o pagamento fica em Minhas reservas ou no aviso."}
                                 </p>
+                                <button
+                                    type="button"
+                                    className="dt-sobre-cancelamento"
+                                    aria-expanded={sobreCancelamento}
+                                    onClick={() => setSobreCancelamento((aberto) => !aberto)}
+                                >
+                                    Sobre o cancelamento da reserva
+                                </button>
+                                {sobreCancelamento && (
+                                    <p className="dt-sobre-cancelamento-texto">{textoReembolsoDoAnuncio()}</p>
+                                )}
                             </div>
                         </form>
                         )}
@@ -1224,10 +1276,14 @@ export default function DetalhesEspaco() {
                     onMouseDown={() => setAvisoPerfil(false)}
                 >
                     <div className="dt-aviso-perfil-caixa" onMouseDown={(e) => e.stopPropagation()}>
-                        <h2 id="dt-aviso-perfil-titulo">Complete seu cadastro</h2>
+                        <h2 id="dt-aviso-perfil-titulo">
+                            {avisoPerfil === "aprovacao" ? "Documentos em análise" : "Complete seu cadastro"}
+                        </h2>
                         <PorQueDocumentos
                             variante="locatario"
-                            fraseCurta="Complete seu cadastro para continuar."
+                            fraseCurta={avisoPerfil === "aprovacao"
+                                ? "O administrador precisa aprovar seu documento de identidade e o comprovante de residência antes do pedido de reserva."
+                                : "Complete seu cadastro para continuar."}
                             botaoTexto="Por que isso?"
                         />
                         <div className="dt-aviso-perfil-acoes">
@@ -1239,7 +1295,52 @@ export default function DetalhesEspaco() {
                                 className="dt-btn dt-btn--primario"
                                 onClick={() => navigate("/perfil")}
                             >
-                                Completar perfil
+                                {avisoPerfil === "aprovacao" ? "Ver documentos" : "Completar perfil"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {popupPedido && (
+                <div
+                    className="dt-aviso-perfil"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="dt-pedido-enviado-titulo"
+                    onMouseDown={() => setPopupPedido(false)}
+                >
+                    <div className="dt-aviso-perfil-caixa dt-confirmar-reserva" onMouseDown={(e) => e.stopPropagation()}>
+                        <button
+                            type="button"
+                            className="dt-confirmar-fechar"
+                            aria-label="Fechar"
+                            onClick={() => setPopupPedido(false)}
+                        >
+                            ×
+                        </button>
+                        <h2 id="dt-pedido-enviado-titulo">Solicitação enviada.</h2>
+                        <p className="dt-confirmar-reserva-aviso">
+                            O locador vai analisar o pedido e responder em breve.
+                        </p>
+                        <p className="dt-confirmar-reserva-aviso">
+                            Quando a reserva for confirmada, o pagamento fica em{" "}
+                            <button
+                                type="button"
+                                className="dt-sucesso-link"
+                                onClick={() => navigate("/minhas-reservas")}
+                            >
+                                Minhas reservas
+                            </button>
+                            {" "}ou no aviso da confirmação.
+                        </p>
+                        <div className="dt-confirmar-reserva-acoes">
+                            <button
+                                type="button"
+                                className="dt-confirmar-ok"
+                                onClick={() => setPopupPedido(false)}
+                            >
+                                Entendi
                             </button>
                         </div>
                     </div>
@@ -1255,19 +1356,50 @@ export default function DetalhesEspaco() {
                     aria-describedby="dt-confirmar-reserva-desc"
                     onMouseDown={fecharConfirmacaoReserva}
                 >
-                    <div className="dt-aviso-perfil-caixa" onMouseDown={(e) => e.stopPropagation()}>
-                        <h2 id="dt-confirmar-reserva-titulo">
-                            {instantanea ? "Ir para o pagamento?" : "Enviar pedido de reserva?"}
-                        </h2>
-                        <p id="dt-confirmar-reserva-desc" className="dt-confirmar-reserva-desc">
+                    <div className="dt-aviso-perfil-caixa dt-confirmar-reserva" onMouseDown={(e) => e.stopPropagation()}>
+                        <button
+                            type="button"
+                            className="dt-confirmar-fechar"
+                            aria-label="Fechar"
+                            onClick={fecharConfirmacaoReserva}
+                            disabled={enviando}
+                        >
+                            ×
+                        </button>
+                        <h2 id="dt-confirmar-reserva-titulo">Confirmar reserva?</h2>
+                        <dl id="dt-confirmar-reserva-desc" className="dt-confirmar-reserva-lista">
+                            <div>
+                                <dt>Espaço</dt>
+                                <dd>{espaco.titulo}</dd>
+                            </div>
+                            <div>
+                                <dt>Data</dt>
+                                <dd>{formatarISO(pedidoPendente.corpo.dataEvento)}</dd>
+                            </div>
+                            <div>
+                                <dt>Período</dt>
+                                <dd>{pedidoPendente.rotuloPeriodo}</dd>
+                            </div>
+                            <div>
+                                <dt>Valor</dt>
+                                <dd>{moeda(pedidoPendente.valorTotalCalculado)}</dd>
+                            </div>
+                            {pedidoPendente.corpo.observacao && (
+                                <div>
+                                    <dt>Observação</dt>
+                                    <dd>{pedidoPendente.corpo.observacao}</dd>
+                                </div>
+                            )}
+                        </dl>
+                        <p className="dt-confirmar-reserva-aviso">
                             {instantanea
-                                ? `Confirma a reserva de ${espaco.titulo} em ${formatarISO(pedidoPendente.corpo.dataEvento)}? Ela é confirmada na hora e o próximo passo é o pagamento.`
-                                : `Confirma o pedido para ${espaco.titulo} em ${formatarISO(pedidoPendente.corpo.dataEvento)}? O locador analisa antes de confirmar. Depois, o pagamento fica em Minhas reservas ou no aviso da confirmação.`}
+                                ? "Ao apertar em Confirmar, a reserva será realizada e você será direcionado(a) à tela de pagamento."
+                                : "Ao apertar em Confirmar, o pedido é enviado ao locador. A reserva só fica confirmada depois da análise dele."}
                         </p>
-                        <div className="dt-aviso-perfil-acoes">
+                        <div className="dt-confirmar-reserva-acoes">
                             <button
                                 type="button"
-                                className="dt-btn dt-btn--ghost"
+                                className="dt-confirmar-cancelar"
                                 onClick={fecharConfirmacaoReserva}
                                 disabled={enviando}
                             >
@@ -1275,15 +1407,11 @@ export default function DetalhesEspaco() {
                             </button>
                             <button
                                 type="button"
-                                className="dt-btn dt-btn--primario"
+                                className="dt-confirmar-ok"
                                 onClick={confirmarPedidoReserva}
                                 disabled={enviando}
                             >
-                                {enviando
-                                    ? "Enviando…"
-                                    : instantanea
-                                      ? "Confirmar e pagar"
-                                      : "Confirmar pedido"}
+                                {enviando ? "Enviando…" : "Confirmar"}
                             </button>
                         </div>
                     </div>

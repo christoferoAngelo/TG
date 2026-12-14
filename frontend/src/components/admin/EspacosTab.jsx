@@ -83,7 +83,7 @@ export default function EspacosTab() {
   const abrirDetalhe = async (espaco) => {
     setDetalhe({ espaco, carregando: true, erro: null });
     try {
-      const response = await axios.get(`${API_BASE_URL}/api/locadores/espacos/${espaco.id}`);
+      const response = await axios.get(`${API_BASE_URL}/api/admin/espacos/${espaco.id}`);
       setDetalhe({ espaco: response.data, carregando: false, erro: null });
     } catch (err) {
       console.error("Erro ao carregar detalhes do espaço:", err);

@@ -1,7 +1,5 @@
 package com.eva.locafesta.termo;
 
-import com.eva.locafesta.locador.PerfilLocadorRepository;
-import com.eva.locafesta.locatario.PerfilLocatarioRepository;
 import com.eva.locafesta.usuario.Usuario;
 import com.eva.locafesta.usuario.UsuarioRepository;
 import org.springframework.boot.ApplicationArguments;
@@ -36,21 +34,15 @@ public class AceitesDemoInicializador implements ApplicationRunner {
     private final UsuarioRepository usuarioRepository;
     private final TermoUsoRepository termoUsoRepository;
     private final AceiteTermoRepository aceiteTermoRepository;
-    private final PerfilLocadorRepository perfilLocadorRepository;
-    private final PerfilLocatarioRepository perfilLocatarioRepository;
 
     public AceitesDemoInicializador(
             UsuarioRepository usuarioRepository,
             TermoUsoRepository termoUsoRepository,
-            AceiteTermoRepository aceiteTermoRepository,
-            PerfilLocadorRepository perfilLocadorRepository,
-            PerfilLocatarioRepository perfilLocatarioRepository
+            AceiteTermoRepository aceiteTermoRepository
     ) {
         this.usuarioRepository = usuarioRepository;
         this.termoUsoRepository = termoUsoRepository;
         this.aceiteTermoRepository = aceiteTermoRepository;
-        this.perfilLocadorRepository = perfilLocadorRepository;
-        this.perfilLocatarioRepository = perfilLocatarioRepository;
     }
 
     @Override
@@ -74,9 +66,8 @@ public class AceitesDemoInicializador implements ApplicationRunner {
     }
 
     private void gravarAceites(Usuario usuario, LocalDateTime agora) {
-        boolean locador = perfilLocadorRepository.existsByUsuarioId(usuario.getId());
-        boolean locatario = perfilLocatarioRepository.existsByUsuarioId(usuario.getId());
-        for (TipoTermo tipo : TermoService.tiposAplicaveis(usuario, locador, locatario)) {
+        // Contas de demonstração aceitam locatário e locador, para poder anunciar sem o gate.
+        for (TipoTermo tipo : List.of(TipoTermo.LOCATARIO, TipoTermo.LOCADOR)) {
             termoUsoRepository.findByTipoAndStatus(tipo, StatusTermo.PUBLICADO).ifPresent(termo -> {
                 if (aceiteTermoRepository.existsByUsuarioIdAndTermoId(usuario.getId(), termo.getId())) {
                     return;

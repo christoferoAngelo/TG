@@ -119,9 +119,7 @@ export default function DetalheEspacoModal({
     const antecedencia = espaco?.antecedenciaMinimaDias > 0
         ? `${espaco.antecedenciaMinimaDias} dia(s)`
         : "No mesmo dia";
-    const prazo = espaco?.prazoCancelamentoDias > 0
-        ? `Até ${espaco.prazoCancelamentoDias} dia(s) antes do evento`
-        : "Até o início do evento";
+    const prazo = "Total com 15 dias ou mais, 50% de 7 a 14 dias e nenhum com menos de 7";
     const podeAprovar = espaco?.statusAprovacao !== "APROVADO";
     const podeRecusar = espaco?.statusAprovacao !== "REJEITADO";
 
@@ -227,7 +225,7 @@ export default function DetalheEspacoModal({
                         valor={espaco?.intervaloLimpezaMin ? `${espaco.intervaloLimpezaMin} min` : "Sem intervalo"}
                     />
                     <Linha rotulo="Antecedência mínima" valor={antecedencia} />
-                    <Linha rotulo="Cancelamento do locador" valor={prazo} />
+                    <Linha rotulo="Reembolso" valor={prazo} />
                 </section>
 
                 {(regras.tiposEvento.length > 0 || regras.regrasSom || regras.regrasLimpeza || regras.regrasAcesso || adicionais.length > 0) && (

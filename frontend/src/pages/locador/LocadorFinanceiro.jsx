@@ -150,15 +150,15 @@ export default function LocadorFinanceiro() {
                 <div>
                     <h1 className="lc-titulo">Financeiro</h1>
                     <p className="lc-subtitulo">
-                        Faturamento estimado das reservas aprovadas
-                        {pctComissao != null ? `, comissão de ${pctComissao.toLocaleString("pt-BR")}%` : ""} e
-                        valores a receber.
+                        Faturamento dos repasses já liberados
+                        {pctComissao != null ? `, comissão de ${pctComissao.toLocaleString("pt-BR")}%` : ""}.
+                        O pagamento fica retido até 7 dias depois do evento.
                     </p>
                 </div>
             </header>
 
             <p className="lc-fin-aviso" role="note">
-                Valores estimados. O repasse automático ainda não está disponível nesta versão.
+                O valor pago fica retido. Ele entra no faturamento quando o locatário confirma o evento, quando passam 7 dias sem relato, ou quando o suporte libera. O Mercado Pago ainda não transfere esse valor para a conta do locador.
             </p>
 
             <div className="lc-fin-filtros">
@@ -225,7 +225,7 @@ export default function LocadorFinanceiro() {
                             </span>
                         </div>
                         <div className="lc-kpi">
-                            <span className="lc-kpi-label">A receber</span>
+                            <span className="lc-kpi-label">A repassar</span>
                             <strong className="lc-kpi-valor">{formatarMoeda(kpis.aReceber)}</strong>
                             <span className={classeVariacao(variacao.aReceber)}>
                                 {textoVariacao(variacao.aReceber)}
@@ -432,8 +432,8 @@ export default function LocadorFinanceiro() {
                                                         >
                                                             {r.situacaoPagamento ||
                                                                 (r.pagamentoLiberado
-                                                                    ? "Pagamento liberado"
-                                                                    : "A receber")}
+                                                                    ? "Repasse liberado"
+                                                                    : "Pago · retido")}
                                                         </span>
                                                     </td>
                                                 </tr>
@@ -455,7 +455,7 @@ export default function LocadorFinanceiro() {
                                                 }`}
                                             >
                                                 {r.situacaoPagamento ||
-                                                    (r.pagamentoLiberado ? "Pagamento liberado" : "A receber")}
+                                                    (r.pagamentoLiberado ? "Repasse liberado" : "Pago · retido")}
                                             </span>
                                             <dl>
                                                 <div>

@@ -257,9 +257,9 @@ export default function LocadorPainel() {
                     <Sparkline dados={kpis.sparklineFaturamento} ariaLabel="Tendência de faturamento" />
                 </button>
                 <button type="button" className="lc-kpi" onClick={() => navigate("/locador/financeiro")}>
-                    <span className="lc-kpi-label">A receber</span>
+                    <span className="lc-kpi-label">A repassar</span>
                     <strong className="lc-kpi-valor">{formatarMoeda(kpis.aReceber)}</strong>
-                    <span className="lc-kpi-dica">Reservas confirmadas ainda sem pagamento liberado</span>
+                    <span className="lc-kpi-dica">Pagamentos retidos até 7 dias depois do evento</span>
                     <Sparkline dados={kpis.sparklineAReceber} cor="#c45a2a" ariaLabel="Tendência a receber" />
                 </button>
                 <button

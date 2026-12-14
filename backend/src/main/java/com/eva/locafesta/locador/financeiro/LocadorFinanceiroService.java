@@ -14,6 +14,7 @@ import com.eva.locafesta.locador.financeiro.LocadorFinanceiroDTO.PontoMensalDTO;
 import com.eva.locafesta.locador.financeiro.LocadorFinanceiroDTO.VariacaoItemDTO;
 import com.eva.locafesta.locador.financeiro.LocadorFinanceiroDTO.VariacaoKpisDTO;
 import com.eva.locafesta.reserva.PoliticaReembolso;
+import com.eva.locafesta.reserva.RepasseRegras;
 import com.eva.locafesta.reserva.Reserva;
 import com.eva.locafesta.reserva.ReservaRepository;
 import org.springframework.http.HttpStatus;
@@ -62,7 +63,7 @@ public class LocadorFinanceiroService {
         this.comissaoPlataforma = comissaoPlataforma;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public LocadorFinanceiroDTO resumo(
             Long usuarioId,
             LocalDate de,
@@ -117,13 +118,14 @@ public class LocadorFinanceiroService {
                 usuarioId, prevInicio, prevFim, espacoId
         );
 
-        Totais totais = agregar(noIntervalo);
-        Totais totaisAnt = agregar(periodoAnterior);
+        sincronizarRepasses(noIntervalo);
+        sincronizarRepasses(periodoAnterior);
 
-        // A receber: APROVADA com pagamento ainda não liberado, só no período filtrado.
-        // Mesma regra do Painel, que usa o mês calendário corrente.
-        BigDecimal aReceber = somarAReceber(totais.aprovadas);
-        BigDecimal aReceberAnt = somarAReceber(totaisAnt.aprovadas);
+        Totais totais = agregar(noIntervalo, inicio, fim);
+        Totais totaisAnt = agregar(periodoAnterior, prevInicio, prevFim);
+
+        BigDecimal aReceber = somarRetido(noIntervalo);
+        BigDecimal aReceberAnt = somarRetido(periodoAnterior);
 
         BigDecimal comissao = comissaoPlataforma.taxa(totais.bruto);
         BigDecimal liquido = comissaoPlataforma.liquido(totais.bruto);
@@ -211,7 +213,7 @@ public class LocadorFinanceiroService {
         );
     }
 
-    private Totais agregar(List<Reserva> reservas) {
+    private Totais agregar(List<Reserva> reservas, LocalDate inicio, LocalDate fim) {
         Totais t = new Totais();
         for (DayOfWeek d : DayOfWeek.values()) {
             t.procuraDia.put(d, 0L);
@@ -230,14 +232,21 @@ public class LocadorFinanceiroService {
                 t.procuraDia.merge(r.getDataEvento().getDayOfWeek(), 1L, Long::sum);
             }
 
-            // CANCELADA e REJEITADA não entram no faturamento
+            // CANCELADA e REJEITADA não entram no faturamento.
+            // Só o pagamento confirmado entra no bruto, no mês em que foi pago.
             if (!aprovada) continue;
 
             t.aprovadas.add(r);
+            if (!RepasseRegras.LIBERADO.equals(r.getSituacaoRepasse()) || r.getRepasseLiberadoEm() == null) {
+                continue;
+            }
+            LocalDate reconhecimento = r.getRepasseLiberadoEm();
+            if (reconhecimento.isBefore(inicio) || reconhecimento.isAfter(fim)) {
+                continue;
+            }
             BigDecimal valor = valorDe(r);
             t.bruto = t.bruto.add(valor);
-            YearMonth ym = YearMonth.from(r.getDataEvento());
-            t.fatPorMes.merge(ym, valor, BigDecimal::add);
+            t.fatPorMes.merge(YearMonth.from(reconhecimento), valor, BigDecimal::add);
             t.ranking.computeIfAbsent(r.getEspaco().getId(), id -> new Acumulo(
                     id,
                     r.getEspaco().getTitulo()
@@ -270,7 +279,8 @@ public class LocadorFinanceiroService {
 
     private LinhaReservaDTO mapLinha(Reserva r) {
         BigDecimal bruto = valorDe(r);
-        boolean liberado = r.isPagamentoLiberado();
+        String situacao = textoRepasse(r);
+        boolean liberado = RepasseRegras.LIBERADO.equals(r.getSituacaoRepasse());
         return new LinhaReservaDTO(
                 r.getId(),
                 r.getDataEvento(),
@@ -281,17 +291,35 @@ public class LocadorFinanceiroService {
                 comissaoPlataforma.taxa(bruto),
                 comissaoPlataforma.liquido(bruto),
                 liberado,
-                liberado ? "Pagamento liberado" : "A receber"
+                situacao
         );
     }
 
-    private BigDecimal somarAReceber(List<Reserva> doPeriodo) {
+    private void sincronizarRepasses(List<Reserva> reservas) {
+        List<Reserva> mudaram = new ArrayList<>();
+        for (Reserva reserva : reservas) {
+            if (RepasseRegras.sincronizar(reserva)) mudaram.add(reserva);
+        }
+        if (!mudaram.isEmpty()) reservaRepository.saveAll(mudaram);
+    }
+
+    private BigDecimal somarRetido(List<Reserva> reservas) {
         BigDecimal total = BigDecimal.ZERO;
-        for (Reserva r : doPeriodo) {
-            if (r.isPagamentoLiberado()) continue;
+        for (Reserva r : reservas) {
+            if (!RepasseRegras.RETIDO.equals(r.getSituacaoRepasse())) continue;
             total = total.add(comissaoPlataforma.liquido(valorDe(r)));
         }
         return total;
+    }
+
+    private static String textoRepasse(Reserva r) {
+        String situacao = r.getSituacaoRepasse();
+        if (RepasseRegras.LIBERADO.equals(situacao)) return "Repasse liberado";
+        if (RepasseRegras.SUSPENSO.equals(situacao)) return "Repasse suspenso";
+        if (RepasseRegras.REEMBOLSADO.equals(situacao)) return "Reembolso registrado";
+        if (RepasseRegras.RETIDO.equals(situacao)) return "Pago · retido";
+        if (r.isPago()) return "Pago";
+        return "Aguardando pagamento";
     }
 
     private BigDecimal valorDe(Reserva r) {

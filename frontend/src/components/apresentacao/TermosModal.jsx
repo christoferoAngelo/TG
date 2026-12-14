@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { EMAIL_SUPORTE, rotuloVersaoTermo } from "./termos";
+import { rotuloVersaoTermo } from "./termos";
 import { termoService } from "../../services/termoService";
 import "./TermosModal.css";
 
@@ -135,8 +135,6 @@ export default function TermosModal({
                                 <h3 className="termos-subtitulo">{termoPrincipal.titulo}</h3>
                             )}
                             <pre className="termos-texto">{termoPrincipal.conteudo}</pre>
-                            <p>E-mail suporte: {EMAIL_SUPORTE}</p>
-                            <p>Equipe LocaFesta</p>
                         </>
                     )}
                 </div>

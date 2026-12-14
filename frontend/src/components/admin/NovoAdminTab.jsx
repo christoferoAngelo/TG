@@ -3,7 +3,44 @@ import axios from 'axios';
 import { initializeApp } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { auth, firebaseConfig } from "../../config/firebaseConfig";
+import { apenasDigitos, mascararTelefone } from "../../services/documentos";
 import './NovoAdminTab.css';
+
+const EMAIL_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function mensagemEmail(valor) {
+  const email = String(valor || "").trim();
+  if (!email) return "Digite o e-mail.";
+  if (!email.includes("@")) {
+    return "Inclua um @ no e-mail. Falta o domínio, como @empresa.com.";
+  }
+  const [local, dominio] = email.split("@");
+  if (!local || !dominio || !dominio.includes(".")) {
+    return "O e-mail precisa ter um domínio depois do @. Ex.: nome@empresa.com.";
+  }
+  if (!EMAIL_VALIDO.test(email)) return "Digite um e-mail válido.";
+  return "";
+}
+
+function validarAdmin(dados, editando) {
+  const erros = {};
+  const nome = dados.nome.trim();
+  if (!nome) erros.nome = "Informe o nome completo.";
+  else if (nome.length < 3) erros.nome = "O nome precisa ter pelo menos 3 caracteres.";
+
+  if (!editando) {
+    const email = mensagemEmail(dados.email);
+    if (email) erros.email = email;
+    if (dados.senha.length < 6) erros.senha = "A senha precisa ter pelo menos 6 caracteres.";
+    else if (dados.senha !== dados.confirmarSenha) erros.confirmarSenha = "As senhas não coincidem.";
+  }
+
+  const digitos = apenasDigitos(dados.telefone);
+  if (digitos.length > 0 && (digitos.length < 10 || digitos.length > 11)) {
+    erros.telefone = "Informe o telefone com DDD, só com números. Ex.: (11) 99999-9999.";
+  }
+  return erros;
+}
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
@@ -18,12 +55,14 @@ export default function NovoAdminTab() {
     nome: '',
     email: '',
     telefone: '',
-    senha: ''
+    senha: '',
+    confirmarSenha: ''
   });
   
   const [loading, setLoading] = useState(false);
   const [mensagem, setMensagem] = useState(null);
   const [erro, setErro] = useState(null);
+  const [errosCampos, setErrosCampos] = useState({});
   const [pendenteExcluir, setPendenteExcluir] = useState(null);
   
   // Controle do modo de Edição
@@ -77,23 +116,56 @@ export default function NovoAdminTab() {
   // --------------------------------------------------------------------------
   // HANDLERS DE FORMULÁRIO (CRIAR E EDITAR)
   // --------------------------------------------------------------------------
+  const FORM_VAZIO = { nome: '', email: '', telefone: '', senha: '', confirmarSenha: '' };
+
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    const proximo = name === "telefone" ? mascararTelefone(value) : value;
+    setFormData((atual) => ({ ...atual, [name]: proximo }));
+    setErrosCampos((atual) => {
+      if (!atual[name]) return atual;
+      const limpo = { ...atual };
+      delete limpo[name];
+      return limpo;
+    });
+  };
+
+  const aoSairCampo = (campo) => {
+    if (!String(formData[campo] || "").trim()) return;
+    const encontrados = validarAdmin(formData, isEditing);
+    setErrosCampos((atual) => {
+      const proximo = { ...atual };
+      if (encontrados[campo]) proximo[campo] = encontrados[campo];
+      else delete proximo[campo];
+      return proximo;
+    });
   };
 
   const cancelarEdicao = () => {
     setIsEditing(false);
     setAdminEmEdicao(null);
-    setFormData({ nome: '', email: '', telefone: '', senha: '' });
+    setFormData(FORM_VAZIO);
+    setErrosCampos({});
     setMensagem(null);
     setErro(null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const encontrados = validarAdmin(formData, isEditing);
+    if (Object.keys(encontrados).length > 0) {
+      setErrosCampos(encontrados);
+      setErro(null);
+      const ordem = ["nome", "email", "telefone", "senha", "confirmarSenha"];
+      const primeiro = ordem.find((campo) => encontrados[campo]);
+      document.getElementById(`adm-${primeiro}`)?.focus();
+      return;
+    }
+
     setLoading(true);
     setMensagem(null);
     setErro(null);
+    setErrosCampos({});
 
     try {
       const config = await obterConfigComToken();
@@ -103,13 +175,16 @@ export default function NovoAdminTab() {
         const id = adminEmEdicao.id || adminEmEdicao.firebaseUid;
         
         await axios.put(`${API_BASE_URL}/api/users/${id}`, {
-          nome: formData.nome,
+          nome: formData.nome.trim(),
           telefone: formData.telefone,
-          email: formData.email 
+          email: formData.email.trim()
         }, config); 
 
-        setMensagem(`Administrador "${formData.nome}" atualizado com sucesso!`);
-        cancelarEdicao();
+        setMensagem(`Administrador "${formData.nome.trim()}" atualizado com sucesso!`);
+        setIsEditing(false);
+        setAdminEmEdicao(null);
+        setFormData(FORM_VAZIO);
+        setErrosCampos({});
 
       } else {
         // --- FLUXO DE CRIAÇÃO ---
@@ -117,8 +192,8 @@ export default function NovoAdminTab() {
         const secondaryAuth = getAuth(secondaryApp);
 
         const userCredential = await createUserWithEmailAndPassword(
-          secondaryAuth, 
-          formData.email, 
+          secondaryAuth,
+          formData.email.trim(),
           formData.senha
         );
         
@@ -129,13 +204,13 @@ export default function NovoAdminTab() {
 
         await axios.post(`${API_BASE_URL}/api/users/admin`, {
           firebaseUid: uidDoFirebase,
-          nome: formData.nome,
-          email: formData.email,
+          nome: formData.nome.trim(),
+          email: formData.email.trim(),
           telefone: formData.telefone
         }, config);
 
         setMensagem(`Administrador "${formData.nome}" cadastrado com sucesso!`);
-        setFormData({ nome: '', email: '', telefone: '', senha: '' });
+        setFormData(FORM_VAZIO);
       }
       
       carregarAdmins();
@@ -166,9 +241,11 @@ export default function NovoAdminTab() {
     setFormData({
       nome: admin.nome || '',
       email: admin.email || '',
-      telefone: admin.telefone || '',
-      senha: ''
+      telefone: mascararTelefone(admin.telefone || ''),
+      senha: '',
+      confirmarSenha: ''
     });
+    setErrosCampos({});
     setMensagem(null);
     setErro(null);
     
@@ -276,60 +353,109 @@ export default function NovoAdminTab() {
         {mensagem && <div className="adm-sucesso" role="status">{mensagem}</div>}
         {erro && <div className="error-message" role="alert">{erro}</div>}
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="form-group">
-            <label className="filter-label">Nome Completo:</label>
-            <input 
-              type="text" 
+            <label className="filter-label" htmlFor="adm-nome">Nome Completo:</label>
+            <input
+              id="adm-nome"
+              type="text"
               name="nome"
               value={formData.nome}
               onChange={handleChange}
-              placeholder="Ex: Maria Silva" 
-              className="adm-campo" 
-              required
+              onBlur={() => aoSairCampo("nome")}
+              placeholder="Ex: Maria Silva"
+              className="adm-campo"
+              autoComplete="name"
+              maxLength={80}
+              aria-invalid={Boolean(errosCampos.nome)}
+              aria-describedby={errosCampos.nome ? "erro-adm-nome" : undefined}
             />
+            {errosCampos.nome && <p id="erro-adm-nome" className="adm-campo-erro" role="alert">{errosCampos.nome}</p>}
           </div>
 
           <div className="form-group">
-            <label className="filter-label">E-mail Corporativo:</label>
-            <input 
-              type="email" 
+            <label className="filter-label" htmlFor="adm-email">E-mail Corporativo:</label>
+            <input
+              id="adm-email"
+              type="text"
               name="email"
+              inputMode="email"
               value={formData.email}
               onChange={handleChange}
-              placeholder="admin@locafesta.com" 
-              className="adm-campo" 
-              required
+              onBlur={() => aoSairCampo("email")}
+              placeholder="nome@empresa.com"
+              className="adm-campo"
+              autoComplete="email"
+              maxLength={254}
               disabled={isEditing}
               title={isEditing ? "Não é possível alterar o e-mail de uma conta existente." : ""}
+              aria-invalid={Boolean(errosCampos.email)}
+              aria-describedby={errosCampos.email ? "erro-adm-email" : undefined}
             />
+            {errosCampos.email && <p id="erro-adm-email" className="adm-campo-erro" role="alert">{errosCampos.email}</p>}
           </div>
 
           <div className="form-group">
-            <label className="filter-label">Telefone:</label>
-            <input 
-              type="text" 
+            <label className="filter-label" htmlFor="adm-telefone">Telefone:</label>
+            <input
+              id="adm-telefone"
+              type="tel"
               name="telefone"
+              inputMode="numeric"
               value={formData.telefone}
               onChange={handleChange}
-              placeholder="(11) 99999-9999" 
-              className="adm-campo" 
+              onBlur={() => aoSairCampo("telefone")}
+              placeholder="(11) 99999-9999"
+              className="adm-campo"
+              autoComplete="tel"
+              maxLength={15}
+              aria-invalid={Boolean(errosCampos.telefone)}
+              aria-describedby={errosCampos.telefone ? "erro-adm-telefone" : undefined}
             />
+            {errosCampos.telefone && <p id="erro-adm-telefone" className="adm-campo-erro" role="alert">{errosCampos.telefone}</p>}
           </div>
 
           {!isEditing && (
-            <div className="form-group">
-              <label className="filter-label">Senha Temporária:</label>
-              <input 
-                type="password" 
-                name="senha"
-                value={formData.senha}
-                onChange={handleChange}
-                placeholder="Mínimo de 6 caracteres" 
-                className="adm-campo" 
-                required={!isEditing}
-              />
-            </div>
+            <>
+              <div className="form-group">
+                <label className="filter-label" htmlFor="adm-senha">Senha Temporária:</label>
+                <input
+                  id="adm-senha"
+                  type="password"
+                  name="senha"
+                  value={formData.senha}
+                  onChange={handleChange}
+                  onBlur={() => aoSairCampo("senha")}
+                  placeholder="Mínimo de 6 caracteres"
+                  className="adm-campo"
+                  autoComplete="new-password"
+                  maxLength={64}
+                  aria-invalid={Boolean(errosCampos.senha)}
+                  aria-describedby={errosCampos.senha ? "erro-adm-senha" : undefined}
+                />
+                {errosCampos.senha && <p id="erro-adm-senha" className="adm-campo-erro" role="alert">{errosCampos.senha}</p>}
+              </div>
+              <div className="form-group">
+                <label className="filter-label" htmlFor="adm-confirmarSenha">Confirmar senha:</label>
+                <input
+                  id="adm-confirmarSenha"
+                  type="password"
+                  name="confirmarSenha"
+                  value={formData.confirmarSenha}
+                  onChange={handleChange}
+                  onBlur={() => aoSairCampo("confirmarSenha")}
+                  placeholder="Repita a senha"
+                  className="adm-campo"
+                  autoComplete="new-password"
+                  maxLength={64}
+                  aria-invalid={Boolean(errosCampos.confirmarSenha)}
+                  aria-describedby={errosCampos.confirmarSenha ? "erro-adm-confirmar" : undefined}
+                />
+                {errosCampos.confirmarSenha && (
+                  <p id="erro-adm-confirmar" className="adm-campo-erro" role="alert">{errosCampos.confirmarSenha}</p>
+                )}
+              </div>
+            </>
           )}
 
           <div className="adm-acoes">

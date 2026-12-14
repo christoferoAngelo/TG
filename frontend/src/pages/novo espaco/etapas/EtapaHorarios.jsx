@@ -95,38 +95,20 @@ export default function EtapaHorarios({ form, erros, bind, setCampo, setAdiciona
 
                 <Campo
                     id="ne-antecedencia"
-                    label="Antecedência mínima (dias)"
-                    span={3}
+                    label="Antecedência mínima para reservar"
+                    span={6}
                     erro={erros.antecedenciaMinimaDias}
-                    dica="O locatário não consegue escolher datas antes desse prazo. Use 0 para permitir o mesmo dia."
+                    dica="O locatário só consegue escolher uma data a partir desse número de dias antes do evento."
                 >
                     <Slider
-                        aria-label="Antecedência mínima em dias"
+                        aria-label="Antecedência mínima para reservar, em dias"
                         labelPosition="bottom"
-                        minValue={0}
+                        minValue={1}
                         maxValue={60}
                         step={1}
-                        value={[Number(form.antecedenciaMinimaDias) || 0]}
-                        labelFormatter={(valor) => `${valor} dias`}
+                        value={[Math.max(1, Number(form.antecedenciaMinimaDias) || 1)]}
+                        labelFormatter={(valor) => (valor === 1 ? "1 dia" : `${valor} dias`)}
                         onChange={([valor]) => setCampo("antecedenciaMinimaDias", String(valor))}
-                    />
-                </Campo>
-                <Campo
-                    id="ne-prazo-cancelamento"
-                    label="Prazo para você cancelar (dias)"
-                    span={3}
-                    erro={erros.prazoCancelamentoDias}
-                    dica="Depois de confirmada, você só cancela até esse número de dias antes do evento. O locatário recebe reembolso total."
-                >
-                    <Slider
-                        aria-label="Prazo para cancelar em dias"
-                        labelPosition="bottom"
-                        minValue={0}
-                        maxValue={30}
-                        step={1}
-                        value={[form.prazoCancelamentoDias === "" ? 2 : Number(form.prazoCancelamentoDias)]}
-                        labelFormatter={(valor) => `${valor} dias`}
-                        onChange={([valor]) => setCampo("prazoCancelamentoDias", String(valor))}
                     />
                 </Campo>
 
